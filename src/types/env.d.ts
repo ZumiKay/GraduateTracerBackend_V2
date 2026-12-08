@@ -2,7 +2,8 @@ declare namespace NodeJS {
   interface ProcessEnv {
     PORT?: string;
     DATABASE_URL: string;
-    NODE_ENV?: "DEV" | "PROD" | "TEST";
+    /** "PROD" and "production" both mean production (see utilities/env.ts) */
+    NODE_ENV?: "DEV" | "PROD" | "TEST" | "production";
     ADMIN_EMAIL: string;
     ADMIN_KEY: string;
     EMAIL_APP_PASSWORD: string;

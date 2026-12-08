@@ -1,4 +1,5 @@
 import { CookieOptions } from "express";
+import { isProduction } from "./env";
 
 /**
  * Returns cookie options adaptively based on environment and ngrok configuration.
@@ -20,7 +21,7 @@ export function getCookieOptions(customOptions: CookieOptions = {}): CookieOptio
     process.env.COOKIE_SECURE === "true" ||
     (process.env.FRONTEND_URL ? /ngrok/i.test(process.env.FRONTEND_URL) : false);
 
-  const isProd = process.env.NODE_ENV === "PROD";
+  const isProd = isProduction();
 
   // If ngrok is active or explicit COOKIE_SAMESITE is set to none, we MUST use secure: true
   // because browsers reject sameSite: "none" without secure: true.

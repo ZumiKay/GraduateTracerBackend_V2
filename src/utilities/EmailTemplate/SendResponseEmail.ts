@@ -2,6 +2,18 @@ import { FormType } from "../../model/Form.model";
 import { FormResponseType } from "../../model/Response.model";
 import { getResponseDisplayName } from "../respondentUtils";
 
+/**
+ * Escapes text for an HTML body or attribute. Everything that comes from a
+ * form or a respondent goes through this before it is put into the page.
+ */
+const escapeHtml = (value: unknown): string =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+
 export const generateResponseHTML = (
   form: FormType,
   response: Partial<FormResponseType>
@@ -81,10 +93,10 @@ export const generateResponseHTML = (
 
       questionsHTML += `
           <div style="margin-bottom: 20px; padding: 15px; border: 1px solid #e0e0e0; border-radius: 8px;">
-            <h3 style="color: #333; margin-bottom: 10px; font-size: 16px;">${questionTitle}</h3>
-            <p style="margin-bottom: 8px;"><strong>Type:</strong> ${questionType}</p>
-            <p style="margin-bottom: 8px;"><strong>Answer:</strong> ${answerHTML}</p>
-            <p style="margin-bottom: 0;"><strong>Score:</strong> ${score}</p>
+            <h3 style="color: #333; margin-bottom: 10px; font-size: 16px;">${escapeHtml(questionTitle)}</h3>
+            <p style="margin-bottom: 8px;"><strong>Type:</strong> ${escapeHtml(questionType)}</p>
+            <p style="margin-bottom: 8px;"><strong>Answer:</strong> ${escapeHtml(answerHTML)}</p>
+            <p style="margin-bottom: 0;"><strong>Score:</strong> ${escapeHtml(score)}</p>
           </div>
         `;
     });
@@ -95,7 +107,7 @@ export const generateResponseHTML = (
       <html>
       <head>
         <meta charset="utf-8">
-        <title>Response Export - ${form.title}</title>
+        <title>Response Export - ${escapeHtml(form.title)}</title>
         <style>
           body {
             font-family: Arial, sans-serif;
@@ -139,22 +151,22 @@ export const generateResponseHTML = (
       </head>
       <body>
         <div class="header">
-          <h1 class="form-title">${form.title}</h1>
+          <h1 class="form-title">${escapeHtml(form.title)}</h1>
           <p>Response Export</p>
         </div>
         
         <div class="response-info">
           <h2>Response Information</h2>
-          <p><strong>Respondent:</strong> ${respondentName}</p>
-          <p><strong>Email:</strong> ${response.respondentEmail || "N/A"}</p>
-          <p><strong>Total Score:</strong> ${response.totalScore || 0}/${
+          <p><strong>Respondent:</strong> ${escapeHtml(respondentName)}</p>
+          <p><strong>Email:</strong> ${escapeHtml(response.respondentEmail || "N/A")}</p>
+          <p><strong>Total Score:</strong> ${escapeHtml(response.totalScore || 0)}/${escapeHtml(
     form.totalscore || "N/A"
-  }</p>
-          <p><strong>Completion Status:</strong> ${
+  )}</p>
+          <p><strong>Completion Status:</strong> ${escapeHtml(
             response.completionStatus || "partial"
-          }</p>
+          )}</p>
           <p><strong>Submitted:</strong> ${submittedAt}</p>
-          <p><strong>Response ID:</strong> ${response._id}</p>
+          <p><strong>Response ID:</strong> ${escapeHtml(response._id)}</p>
         </div>
 
         <div class="questions-section">

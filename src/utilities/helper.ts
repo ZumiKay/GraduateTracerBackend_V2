@@ -11,6 +11,7 @@ import {
 import { ResponseSetType } from "../model/Response.model";
 
 import { Response } from "express";
+import { getSecret } from "./env";
 
 export type StatusCode = 200 | 201 | 204 | 400 | 401 | 403 | 404 | 409 | 500;
 
@@ -209,7 +210,7 @@ export const GenerateToken = (
 ) => {
   const token = JWT.sign(
     payload,
-    customSecret ?? (process.env.JWT_SECRET || "secret"),
+    customSecret ?? getSecret("JWT_SECRET"),
     {
       expiresIn,
       algorithm: "HS256",

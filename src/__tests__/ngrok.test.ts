@@ -45,6 +45,24 @@ describe("Ngrok and CORS configuration tests", () => {
       expect(isOriginAllowed("https://malicious-site.com")).toBe(false);
       expect(isOriginAllowed("https://random.ngrok-free.app")).toBe(false);
     });
+
+    test("rejects untrusted domains when NODE_ENV is spelled 'production'", () => {
+      process.env.NODE_ENV = "production";
+      process.env.FRONTEND_URL = "https://trusted-production.com";
+
+      expect(isOriginAllowed("https://trusted-production.com")).toBe(true);
+      expect(isOriginAllowed("https://malicious-site.com")).toBe(false);
+      expect(isOriginAllowed("http://localhost:5173")).toBe(false);
+    });
+
+    test("rejects ngrok origins in production even with USE_NGROK=true", () => {
+      process.env.NODE_ENV = "PROD";
+      process.env.USE_NGROK = "true";
+      process.env.ALLOW_NGROK = "true";
+      process.env.FRONTEND_URL = "https://trusted-production.com";
+
+      expect(isOriginAllowed("https://attacker.ngrok-free.app")).toBe(false);
+    });
   });
 
   describe("HTTP request headers & health endpoint", () => {

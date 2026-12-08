@@ -1,4 +1,8 @@
 import app from "./app";
+import { checkEnvironment } from "./utilities/env";
+
+// Stop before listening if production is missing secrets or settings
+checkEnvironment();
 
 const PORT = process.env.PORT ?? 4000;
 

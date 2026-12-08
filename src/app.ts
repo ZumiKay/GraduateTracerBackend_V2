@@ -10,13 +10,17 @@ import NotificationRouter from "./router/notification.route";
 import ExportRouter from "./router/export.route";
 import cookieparser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
+import { isProduction } from "./utilities/env";
 
 dotenv.config();
 
 const app = express();
 
-// Enable trust proxy (required for ngrok, reverse proxies, and rate limiters behind proxies)
-app.set("trust proxy", 1);
+// Number of proxies in front of the app, so req.ip (rate limits, Turnstile)
+// is the visitor and not a proxy. Default 1; behind Vercel rewrites to
+// Render there is one more hop.
+const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY ?? "", 10);
+app.set("trust proxy", Number.isInteger(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1);
 
 // CORS configuration supporting local dev, multiple origins, and ngrok tunnels
 const getAllowedOrigins = (): string[] => {
@@ -42,11 +46,10 @@ export const isOriginAllowed = (origin: string): boolean => {
     return true;
   }
 
-  // In non-production or when ngrok is enabled, allow any ngrok tunnel or dev origin
-  const isNgrokOrDevAllowed =
-    process.env.USE_NGROK === "true" ||
-    process.env.ALLOW_NGROK === "true" ||
-    process.env.NODE_ENV !== "PROD";
+  // Outside production, allow any ngrok tunnel or dev origin. Never in
+  // production: anyone can open an ngrok tunnel, and these origins are
+  // allowed to send cookies.
+  const isNgrokOrDevAllowed = !isProduction();
 
   if (isNgrokOrDevAllowed) {
     // Allow any ngrok domain (.app, .dev, .io, or containing 'ngrok')
@@ -83,7 +86,7 @@ app.use(
       }
 
       // In non-production, allow the requesting origin to prevent developer blockers
-      if (process.env.NODE_ENV !== "PROD") {
+      if (!isProduction()) {
         return callback(null, true);
       }
 

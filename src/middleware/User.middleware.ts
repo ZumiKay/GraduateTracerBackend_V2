@@ -4,6 +4,7 @@ import { ReturnCode } from "../utilities/helper";
 import JWT, { JsonWebTokenError } from "jsonwebtoken";
 import Usersession from "../model/Usersession.model";
 import authenicationController from "../controller/auth/authenication.controller";
+import { getSecret } from "../utilities/env";
 
 // ==================== Types & Enums ====================
 
@@ -82,7 +83,7 @@ class AuthenticateMiddleWare {
     try {
       const decoded = JWT.verify(
         token,
-        process.env.JWT_SECRET ?? "secret",
+        getSecret("JWT_SECRET"),
       ) as TokenPayload;
 
       return {

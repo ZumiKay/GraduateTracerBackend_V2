@@ -123,9 +123,12 @@ export default class FormsessionMiddleware {
 
         // Renew access tokens if needed happen cuz session token still valid
         if (!verifiedAccessToken) {
+          // Same secret as every other respondent token, so the renewed
+          // token passes verification on the next request
           const newAccessId = GenerateToken(
             { email: isSession.respondentEmail },
             "30m",
+            process.env.RESPONDENT_TOKEN_JWT_SECRET,
           );
 
           // Update both session_id and access_id in database

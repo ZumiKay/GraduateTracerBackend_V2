@@ -21,6 +21,7 @@ import { compareSync } from "bcrypt";
 import Usersession from "../../model/Usersession.model";
 import FormResponse from "../../model/Response.model";
 import { getCookieOptions, getClearCookieOptions } from "../../utilities/cookieHelper";
+import { getSecret } from "../../utilities/env";
 
 interface RespodentLoginProps {
   formId: string;
@@ -831,7 +832,7 @@ export default class FormsessionService {
     try {
       const isValid = JWT.verify(
         token,
-        customSecret ?? (process.env.RESPONDENT_TOKEN_JWT_SECRET || "secret"),
+        customSecret ?? getSecret("RESPONDENT_TOKEN_JWT_SECRET"),
       );
 
       if (isValid) {

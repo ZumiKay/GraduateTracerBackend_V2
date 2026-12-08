@@ -337,9 +337,21 @@ export class FormResponseUtilityController {
       });
       const page = await browser.newPage();
 
+      // The page holds respondent-written text. Even though it is escaped,
+      // give it no way to run script or reach the network or the filesystem.
+      await page.setJavaScriptEnabled(false);
+      await page.setRequestInterception(true);
+      page.on("request", (request: { url: () => string; abort: () => void; continue: () => void }) => {
+        if (request.url().startsWith("data:")) {
+          request.continue();
+        } else {
+          request.abort();
+        }
+      });
+
       const htmlContent = generateResponseHTML(form, response);
 
-      await page.setContent(htmlContent, { waitUntil: "networkidle0" });
+      await page.setContent(htmlContent, { waitUntil: "load" });
 
       const pdfBuffer = await page.pdf({
         format: "A4",

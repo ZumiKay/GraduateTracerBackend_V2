@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { ReturnCode } from "../utilities/helper";
+import { isProduction } from "../utilities/env";
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 export const TURNSTILE_TOKEN_FIELD = "cf-turnstile-response";
@@ -62,7 +63,7 @@ export const VerifyTurnstile =
 
     const secret = process.env.TURNSTILE_SECRET;
     if (!secret) {
-      if (process.env.NODE_ENV === "PROD") {
+      if (isProduction()) {
         console.error("[Turnstile] TURNSTILE_SECRET is not set");
         return res.status(500).json(ReturnCode(500));
       }
