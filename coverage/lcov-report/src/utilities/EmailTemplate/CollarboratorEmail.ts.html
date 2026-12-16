@@ -308,7 +308,9 @@
 <a name='L243'></a><a href='#L243'>243</a>
 <a name='L244'></a><a href='#L244'>244</a>
 <a name='L245'></a><a href='#L245'>245</a>
-<a name='L246'></a><a href='#L246'>246</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">5x</span>
+<a name='L246'></a><a href='#L246'>246</a>
+<a name='L247'></a><a href='#L247'>247</a>
+<a name='L248'></a><a href='#L248'>248</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">6x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -336,7 +338,7 @@
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
-<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">6x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-no">&nbsp;</span>
@@ -407,7 +409,8 @@
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
-<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-no">&nbsp;</span>
@@ -484,7 +487,8 @@
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
-<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-no">&nbsp;</span>
@@ -598,9 +602,10 @@ export function <span class="fstat-no" title="function not covered" >generateCol
         .container { max-width: 600px; margin: 0 auto; padding: 20px; }
         .header { background-color: #4f46e5; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
         .content { background-color: #f9fafb; padding: 30px; border-radius: 0 0 8px 8px; }
-        .button { 
-          display: inline-block;  
-          color: blue; 
+        .button {
+          display: inline-block;
+          background-color: #4f46e5;
+          color: #ffffff !important; 
           padding: 12px 24px; 
           text-decoration: none; 
           border-radius: 6px; 
@@ -632,7 +637,7 @@ export function <span class="fstat-no" title="function not covered" >generateCol
           &lt;h3 style="color: #4f46e5;"&gt;${formTitle}&lt;/h3&gt;
           &lt;p&gt;Your role: &lt;span class="role-badge"&gt;${role}&lt;/span&gt;&lt;/p&gt;
           &lt;p&gt;Click the button below to accept the invitation:&lt;/p&gt;
-          &lt;a href="${inviteUrl}" class="button"&gt;Accept Invitation&lt;/a&gt;
+          &lt;a href="${inviteUrl}" class="button" style="display:inline-block;background-color:#4f46e5;color:#ffffff;padding:12px 24px;text-decoration:none;border-radius:6px;margin:20px 0;font-weight:bold;"&gt;Accept Invitation&lt;/a&gt;
           &lt;p&gt;Or copy and paste this link into your browser:&lt;/p&gt;
           &lt;p style="word-break: break-all;"&gt;&lt;a href="${inviteUrl}"&gt;${inviteUrl}&lt;/a&gt;&lt;/p&gt;
           &lt;div class="warning"&gt;
@@ -666,9 +671,10 @@ export function <span class="fstat-no" title="function not covered" >generateOwn
         .container { max-width: 600px; margin: 0 auto; padding: 20px; }
         .header { background-color: #7c3aed; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
         .content { background-color: #f9fafb; padding: 30px; border-radius: 0 0 8px 8px; }
-        .button { 
-          display: inline-block;  
-          color: blue; 
+        .button {
+          display: inline-block;
+          background-color: #4f46e5;
+          color: #ffffff !important; 
           padding: 12px 24px; 
           text-decoration: none; 
           border-radius: 6px; 
@@ -709,7 +715,7 @@ export function <span class="fstat-no" title="function not covered" >generateOwn
             &lt;/ul&gt;
           &lt;/div&gt;
           &lt;p&gt;Click the button below to accept the ownership transfer:&lt;/p&gt;
-          &lt;a href="${inviteUrl}" class="button"&gt;Accept Ownership Transfer&lt;/a&gt;
+          &lt;a href="${inviteUrl}" class="button" style="display:inline-block;background-color:#4f46e5;color:#ffffff;padding:12px 24px;text-decoration:none;border-radius:6px;margin:20px 0;font-weight:bold;"&gt;Accept Ownership Transfer&lt;/a&gt;
           &lt;p&gt;Or copy and paste this link into your browser:&lt;/p&gt;
           &lt;p style="word-break: break-all;"&gt;&lt;a href="${inviteUrl}"&gt;${inviteUrl}&lt;/a&gt;&lt;/p&gt;
           &lt;div class="warning"&gt;
@@ -782,7 +788,7 @@ export function <span class="fstat-no" title="function not covered" >generateCol
           &lt;h3 style="color: #4f46e5;"&gt;${formTitle}&lt;/h3&gt;
           &lt;p&gt;Your role: &lt;span class="role-badge"&gt;${role}&lt;/span&gt;&lt;/p&gt;
           &lt;p&gt;Click the button below to accept the invitation:&lt;/p&gt;
-          &lt;a href="${inviteUrl}" class="button"&gt;Accept Invitation&lt;/a&gt;
+          &lt;a href="${inviteUrl}" class="button" style="display:inline-block;background-color:#4f46e5;color:#ffffff;padding:12px 24px;text-decoration:none;border-radius:6px;margin:20px 0;font-weight:bold;"&gt;Accept Invitation&lt;/a&gt;
           &lt;p&gt;Or copy and paste this link into your browser:&lt;/p&gt;
           &lt;p style="word-break: break-all;"&gt;&lt;a href="${inviteUrl}"&gt;${inviteUrl}&lt;/a&gt;&lt;/p&gt;
           &lt;div class="warning"&gt;
@@ -805,7 +811,7 @@ export function <span class="fstat-no" title="function not covered" >generateCol
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
-                at 2026-10-08T03:59:16.116Z
+                at 2026-12-16T08:28:08.454Z
             </div>
         <script src="../../../prettify.js"></script>
         <script>

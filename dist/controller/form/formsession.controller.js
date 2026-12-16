@@ -48,6 +48,7 @@ const bcrypt_1 = require("bcrypt");
 const Usersession_model_1 = __importDefault(require("../../model/Usersession.model"));
 const Response_model_1 = __importDefault(require("../../model/Response.model"));
 const cookieHelper_1 = require("../../utilities/cookieHelper");
+const env_1 = require("../../utilities/env");
 class FormsessionService {
     static respondentLoginSchema = zod_1.z.object({
         formId: zod_1.z.string().min(1),
@@ -623,7 +624,7 @@ class FormsessionService {
     };
     static ExtractToken = ({ token, customSecret, }) => {
         try {
-            const isValid = jsonwebtoken_1.default.verify(token, customSecret ?? (process.env.RESPONDENT_TOKEN_JWT_SECRET || "secret"));
+            const isValid = jsonwebtoken_1.default.verify(token, customSecret ?? (0, env_1.getSecret)("RESPONDENT_TOKEN_JWT_SECRET"));
             if (isValid) {
                 return { data: isValid };
             }
@@ -682,7 +683,7 @@ class FormsessionService {
         if (!validationResult.success) {
             return res.status(400).json({
                 ...(0, helper_1.ReturnCode)(400, "Invalid request parameters"),
-                errors: validationResult.error.errors,
+                errors: validationResult.error.issues,
             });
         }
         try {

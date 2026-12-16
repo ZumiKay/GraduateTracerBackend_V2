@@ -423,7 +423,9 @@ class QuestionService {
             }
         }
         for (const item of data) {
-            if (typeof item.qIdx === "number" && !isNaN(item.qIdx) && item.qIdx > maxQIdx) {
+            if (typeof item.qIdx === "number" &&
+                !isNaN(item.qIdx) &&
+                item.qIdx > maxQIdx) {
                 maxQIdx = item.qIdx;
             }
         }

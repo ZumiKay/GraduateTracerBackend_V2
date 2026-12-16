@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { ObjectId, Types } from "mongoose";
 import Content, {
   AnswerKey,
   ConditionalType,
@@ -647,7 +647,11 @@ export class QuestionService {
     }
 
     for (const item of data) {
-      if (typeof item.qIdx === "number" && !isNaN(item.qIdx) && item.qIdx > maxQIdx) {
+      if (
+        typeof item.qIdx === "number" &&
+        !isNaN(item.qIdx) &&
+        item.qIdx > maxQIdx
+      ) {
         maxQIdx = item.qIdx;
       }
     }
@@ -713,8 +717,7 @@ export class QuestionService {
     return data
       .map((item) => item._id)
       .filter((id) => id && id.toString().length > 0) as (
-      | Types.ObjectId
-      | string
+      Types.ObjectId | string
     )[];
   }
 
@@ -754,7 +757,7 @@ export class QuestionService {
 
     // Add delete operations
     operations.push(
-      Content.deleteMany({ _id: { $in: allDeleteIds } }),
+      Content.deleteMany({ _id: { $in: allDeleteIds as never } }),
       Form.updateOne(
         { _id: formId },
         {
@@ -763,7 +766,7 @@ export class QuestionService {
         },
       ),
       Content.updateMany(
-        { "conditional.contentId": { $in: allDeleteIds } },
+        { "conditional.contentId": { $in: allDeleteIds as never } },
         { $pull: { conditional: { contentId: { $in: allDeleteIds } } } },
       ),
     );

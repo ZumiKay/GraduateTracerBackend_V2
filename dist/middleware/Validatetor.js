@@ -15,7 +15,7 @@ const validate = (schema) => (req, res, next) => {
         if (error instanceof zod_1.ZodError) {
             return res.status(400).json({
                 message: "Validation Error",
-                errors: error.errors, // Provide detailed error messages
+                errors: error.issues, // Provide detailed error messages
             });
         }
         next(error);

@@ -9,6 +9,7 @@ exports.SendResponse = SendResponse;
 const bcrypt_1 = __importDefault(require("bcrypt"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const Content_model_1 = require("../model/Content.model");
+const env_1 = require("./env");
 function ReturnCode(code, custommess) {
     const returnValue = (code, message) => ({ code, message });
     let message = "";
@@ -154,7 +155,7 @@ const RandomNumber = (length) => {
 };
 exports.RandomNumber = RandomNumber;
 const GenerateToken = (payload, expiresIn, customSecret) => {
-    const token = jsonwebtoken_1.default.sign(payload, customSecret ?? (process.env.JWT_SECRET || "secret"), {
+    const token = jsonwebtoken_1.default.sign(payload, customSecret ?? (0, env_1.getSecret)("JWT_SECRET"), {
         expiresIn,
         algorithm: "HS256",
     });

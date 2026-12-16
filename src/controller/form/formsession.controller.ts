@@ -924,7 +924,7 @@ export default class FormsessionService {
     if (!validationResult.success) {
       return res.status(400).json({
         ...ReturnCode(400, "Invalid request parameters"),
-        errors: validationResult.error.errors,
+        errors: validationResult.error.issues,
       });
     }
 

@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { getFrontendBaseUrl } from "../utilities/frontendUrl";
 import { contentTitleToString } from "../utilities/helper";
 import { ContentTitle } from "../model/Content.model";
@@ -68,7 +68,7 @@ export interface ResponseCardEmailData {
 }
 
 class EmailService {
-  private transporter: nodemailer.Transporter;
+  private transporter: Transporter;
 
   constructor() {
     this.transporter = nodemailer.createTransport({

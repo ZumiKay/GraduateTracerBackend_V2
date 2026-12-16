@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getCookieOptions = getCookieOptions;
 exports.getClearCookieOptions = getClearCookieOptions;
+const env_1 = require("./env");
 /**
  * Returns cookie options adaptively based on environment and ngrok configuration.
  *
@@ -20,7 +21,7 @@ function getCookieOptions(customOptions = {}) {
         process.env.COOKIE_SAMESITE === "none" ||
         process.env.COOKIE_SECURE === "true" ||
         (process.env.FRONTEND_URL ? /ngrok/i.test(process.env.FRONTEND_URL) : false);
-    const isProd = process.env.NODE_ENV === "PROD";
+    const isProd = (0, env_1.isProduction)();
     // If ngrok is active or explicit COOKIE_SAMESITE is set to none, we MUST use secure: true
     // because browsers reject sameSite: "none" without secure: true.
     const sameSite = process.env.COOKIE_SAMESITE ||

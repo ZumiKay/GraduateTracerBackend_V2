@@ -8,6 +8,7 @@ const helper_1 = require("../utilities/helper");
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const Usersession_model_1 = __importDefault(require("../model/Usersession.model"));
 const authenication_controller_1 = __importDefault(require("../controller/auth/authenication.controller"));
+const env_1 = require("../utilities/env");
 // ==================== Types & Enums ====================
 var GetPublicFormDataTyEnum;
 (function (GetPublicFormDataTyEnum) {
@@ -56,7 +57,7 @@ class AuthenticateMiddleWare {
      */
     verifyJWT(token) {
         try {
-            const decoded = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET ?? "secret");
+            const decoded = jsonwebtoken_1.default.verify(token, (0, env_1.getSecret)("JWT_SECRET"));
             return {
                 isValid: true,
                 isExpired: false,

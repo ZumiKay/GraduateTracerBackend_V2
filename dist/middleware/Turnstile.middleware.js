@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.VerifyTurnstile = exports.TURNSTILE_TOKEN_FIELD = void 0;
 const helper_1 = require("../utilities/helper");
+const env_1 = require("../utilities/env");
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 exports.TURNSTILE_TOKEN_FIELD = "cf-turnstile-response";
 /**
@@ -52,7 +53,7 @@ const VerifyTurnstile = (action, when) => async (req, res, next) => {
         return next();
     const secret = process.env.TURNSTILE_SECRET;
     if (!secret) {
-        if (process.env.NODE_ENV === "PROD") {
+        if ((0, env_1.isProduction)()) {
             console.error("[Turnstile] TURNSTILE_SECRET is not set");
             return res.status(500).json((0, helper_1.ReturnCode)(500));
         }

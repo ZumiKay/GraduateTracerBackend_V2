@@ -18,9 +18,15 @@ jest.mock("../../../services/FormLinkService");
 const mockPdf = jest.fn();
 const mockSetContent = jest.fn();
 const mockClose = jest.fn();
+const mockSetJavaScriptEnabled = jest.fn();
+const mockSetRequestInterception = jest.fn();
+const mockPageOn = jest.fn();
 const mockNewPage = jest.fn().mockResolvedValue({
     setContent: mockSetContent,
     pdf: mockPdf,
+    setJavaScriptEnabled: mockSetJavaScriptEnabled,
+    setRequestInterception: mockSetRequestInterception,
+    on: mockPageOn,
 });
 const mockLaunch = jest.fn().mockResolvedValue({
     newPage: mockNewPage,
@@ -104,6 +110,16 @@ describe("FormResponseUtility Edge Case & Resilience Tests", () => {
             expect(mockSetHeader).toHaveBeenCalledWith("Content-Disposition", 'attachment; filename="Jane Doe_Student Tracer_Response.pdf"');
             expect(mockSend).toHaveBeenCalledWith(fakePdfBuffer);
             expect(mockClose).toHaveBeenCalled();
+            // The page that renders respondent content can't run script or
+            // reach the network
+            expect(mockSetJavaScriptEnabled).toHaveBeenCalledWith(false);
+            expect(mockSetRequestInterception).toHaveBeenCalledWith(true);
+            const onRequest = mockPageOn.mock.calls.find(([event]) => event === "request")?.[1];
+            expect(onRequest).toBeDefined();
+            const blocked = { url: () => "http://169.254.169.254/latest", abort: jest.fn(), continue: jest.fn() };
+            onRequest(blocked);
+            expect(blocked.abort).toHaveBeenCalled();
+            expect(blocked.continue).not.toHaveBeenCalled();
         });
         test("cleans up Puppeteer browser process in finally block when PDF generation crashes and returns 500", async () => {
             mockReq = {

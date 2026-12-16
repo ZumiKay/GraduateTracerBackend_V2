@@ -126,7 +126,9 @@ class FormsessionMiddleware {
                     : undefined;
                 // Renew access tokens if needed happen cuz session token still valid
                 if (!verifiedAccessToken) {
-                    const newAccessId = (0, helper_1.GenerateToken)({ email: isSession.respondentEmail }, "30m");
+                    // Same secret as every other respondent token, so the renewed
+                    // token passes verification on the next request
+                    const newAccessId = (0, helper_1.GenerateToken)({ email: isSession.respondentEmail }, "30m", process.env.RESPONDENT_TOKEN_JWT_SECRET);
                     // Update both session_id and access_id in database
                     await Formsession_model_1.default.updateOne({ session_id: sessionToken }, {
                         access_id: newAccessId,
