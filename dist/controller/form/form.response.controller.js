@@ -101,6 +101,8 @@ const GetFilledForm = async (req, res) => {
                     ? response.responseset?.map((r) => ({
                         ...r,
                         score: undefined,
+                        splitScore: undefined,
+                        splitMaxScore: undefined,
                         comment: undefined,
                     }))
                     : response.responseset,

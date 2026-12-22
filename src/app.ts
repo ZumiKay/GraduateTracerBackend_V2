@@ -7,7 +7,6 @@ import dotenv from "dotenv";
 import UserRoute from "./router/user.route";
 import ResponseRouter from "./router/response.route";
 import NotificationRouter from "./router/notification.route";
-import ExportRouter from "./router/export.route";
 import cookieparser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 import { isProduction } from "./utilities/env";
@@ -131,7 +130,6 @@ DBConnection();
 app.use("/v0/api", UserRoute);
 app.use("/v0/api/response", ResponseRouter);
 app.use("/v0/api/notifications", NotificationRouter);
-app.use("/v0/api/exports", ExportRouter);
 
 app.get("/health", (req: Request, res: Response) => {
   res.status(200).json({

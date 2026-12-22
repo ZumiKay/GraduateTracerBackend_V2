@@ -24,6 +24,8 @@ jest.mock("../../../middleware/Traffic.middleware", () => ({
     LoginRateLimit: (req: any, res: any, next: any) => next(),
     ApiRateLimit: (req: any, res: any, next: any) => next(),
     PasswordResetRateLimit: (req: any, res: any, next: any) => next(),
+    RespondentLoginRateLimit: (req: any, res: any, next: any) => next(),
+    ResponseCopyRateLimit: (req: any, res: any, next: any) => next(),
     Ratelimit: (req: any, res: any, next: any) => next(),
   },
 }));
@@ -211,16 +213,16 @@ describe("Authentication Controller - Docker Integration Tests", () => {
       expect(res.body.data.user.email).toBe(sampleUserData.email);
     });
 
-    test("returns 401 when session cookie is missing", async () => {
+    test("returns isAuthenticated: false when session cookie is missing", async () => {
       const res = await Request(app).get(
         process.env.API_BASEURL + "/checksession",
       );
 
-      expect(res.status).toBe(401);
-      expect(res.body).toStrictEqual(ReturnCode(401, "No session found"));
+      expect(res.status).toBe(200);
+      expect(res.body.data).toStrictEqual({ user: null, isAuthenticated: false });
     });
 
-    test("returns 401 when session has been removed from database", async () => {
+    test("returns isAuthenticated: false when session has been removed from database", async () => {
       sessionCache.clear();
       await Usersession.deleteMany({});
 
@@ -228,8 +230,8 @@ describe("Authentication Controller - Docker Integration Tests", () => {
         .get(process.env.API_BASEURL + "/checksession")
         .set("Cookie", [refreshCookieHeader]);
 
-      expect(res.status).toBe(401);
-      expect(res.body).toStrictEqual(ReturnCode(401, "Session expired"));
+      expect(res.status).toBe(200);
+      expect(res.body.data).toStrictEqual({ user: null, isAuthenticated: false });
     });
   });
 
@@ -403,13 +405,14 @@ describe("Authentication Controller - Docker Integration Tests", () => {
       session = await Usersession.findOne({ session_id: refreshToken });
       expect(session).toBeNull();
 
-      // Verify subsequent checksession fails
+      // Verify subsequent checksession reports logged out
       sessionCache.clear();
       const checkRes = await Request(app)
         .get(process.env.API_BASEURL + "/checksession")
         .set("Cookie", [refreshCookieHeader]);
 
-      expect(checkRes.status).toBe(401);
+      expect(checkRes.status).toBe(200);
+      expect(checkRes.body.data.isAuthenticated).toBe(false);
     });
   });
 });

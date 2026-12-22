@@ -9,12 +9,14 @@ import FormsessionService from "../controller/form/formsession.controller";
 import form_response_returnController from "../controller/response/form_response_return.controller";
 import analyticsController from "../controller/analytics/analytics.controller";
 import { validateFormResponses } from "../controller/form/form.response.controller";
+import TrafficControl from "../middleware/Traffic.middleware";
 
 const ResponseRouter = Router();
 
 //Form session management
 ResponseRouter.post(
   "/respondentlogin",
+  TrafficControl.RespondentLoginRateLimit as unknown as RequestHandler,
   FormsessionService.RespondentLogin as unknown as RequestHandler,
 );
 
@@ -134,9 +136,12 @@ ResponseRouter.delete(
   FormResponseController.BulkDeleteResponses as unknown as RequestHandler,
 );
 
-// Send response as card email
+// Send a copy of a response to the respondent's own email. No login: on
+// submit-once forms the respondent's session ends at submission. The
+// handler only ever sends to the email stored on the response.
 ResponseRouter.post(
   "/send-card-email",
+  TrafficControl.ResponseCopyRateLimit as unknown as RequestHandler,
   FormResponseController.SendResponseCardEmail as unknown as RequestHandler,
 );
 

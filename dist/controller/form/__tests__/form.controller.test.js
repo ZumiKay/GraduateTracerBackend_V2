@@ -48,6 +48,30 @@ describe("Form Controller Unit Tests", () => {
                 data: expect.objectContaining({ _id: createdId, title: "Test Form" }),
             }));
         });
+        test("ignores ownership, collaborator and score fields in the body", async () => {
+            const otherUserId = new mongoose_1.Types.ObjectId().toString();
+            mockReq = {
+                user: { sub: primaryOwnerId, role: User_model_1.ROLE.USER },
+                body: {
+                    title: "Test Form",
+                    type: "QUIZ",
+                    owners: [otherUserId],
+                    editors: [otherUserId],
+                    totalscore: 999,
+                    pendingCollarborators: [{ code: "x" }],
+                    setting: { submitonce: true, unknownKey: "x" },
+                },
+            };
+            Form_model_1.default.create.mockResolvedValue({ _id: new mongoose_1.Types.ObjectId() });
+            await (0, form_controller_1.CreateForm)(mockReq, mockRes);
+            const created = Form_model_1.default.create.mock.calls[0][0];
+            expect(created).toEqual({
+                title: "Test Form",
+                type: "QUIZ",
+                setting: { submitonce: true },
+                user: new mongoose_1.Types.ObjectId(primaryOwnerId),
+            });
+        });
     });
     describe("EditForm", () => {
         test("returns 401 if unauthenticated", async () => {
@@ -105,6 +129,35 @@ describe("Form Controller Unit Tests", () => {
             await (0, form_controller_1.EditForm)(mockReq, mockRes);
             expect(mockStatus).toHaveBeenCalledWith(200);
             expect(mockJson).toHaveBeenCalledWith(expect.objectContaining({ code: 200, message: "Form Updated" }));
+        });
+        test("an editor can't take over the form by sending ownership fields", async () => {
+            mockReq = {
+                user: { sub: editorId, role: User_model_1.ROLE.USER },
+                body: {
+                    data: {
+                        _id: formId,
+                        type: "QUIZ",
+                        user: editorId,
+                        owners: [],
+                        editors: [],
+                        pendingOwnershipTransfer: { toUser: editorId },
+                        setting: { acceptResponses: false, "nested.$where": "x" },
+                    },
+                },
+            };
+            Form_model_1.default.findById.mockResolvedValue({
+                _id: formId,
+                user: new mongoose_1.Types.ObjectId(primaryOwnerId),
+                owners: [],
+                editors: [new mongoose_1.Types.ObjectId(editorId)],
+            });
+            Form_model_1.default.findByIdAndUpdate.mockResolvedValue({});
+            await (0, form_controller_1.EditForm)(mockReq, mockRes);
+            expect(mockStatus).toHaveBeenCalledWith(200);
+            const [, update] = Form_model_1.default.findByIdAndUpdate.mock.calls[0];
+            expect(update).toEqual({
+                $set: { type: "QUIZ", "setting.acceptResponses": false },
+            });
         });
     });
     describe("DeleteForm (Privilege Escalation Prevention)", () => {

@@ -109,8 +109,13 @@ export class FormResponseUtilityController {
 
   public SendResponseCardEmail = async (req: CustomRequest, res: Response) => {
     try {
-      const { responseId, recipientEmail, includeAnswerKey = true } = req.body;
-      if (!responseId || !recipientEmail) {
+      const { responseId, recipientEmail } = req.body ?? {};
+      const includeAnswerKey = req.body?.includeAnswerKey !== false;
+      if (
+        typeof responseId !== "string" ||
+        !Types.ObjectId.isValid(responseId) ||
+        typeof recipientEmail !== "string"
+      ) {
         return res
           .status(400)
           .json(
@@ -125,7 +130,13 @@ export class FormResponseUtilityController {
         })
         .lean();
 
-      if (!response) {
+      // This endpoint needs no login, so it only ever sends a response to the
+      // person who submitted it: the email stored on the response. A request
+      // naming any other address is treated as not found.
+      if (
+        !response?.respondentEmail ||
+        response.respondentEmail.toLowerCase() !== recipientEmail.trim().toLowerCase()
+      ) {
         return res.status(404).json(ReturnCode(404, "Response not found"));
       }
 
@@ -216,11 +227,18 @@ export class FormResponseUtilityController {
               ? (question.answer?.answer as ResponseAnswerType)
               : null,
           userResponse: responseItem.response as ResponseAnswerType,
-          score: questionScore,
-          maxScore: questionMaxScore,
+          score: responseItem.splitScore ?? questionScore,
+          maxScore: responseItem.splitMaxScore ?? questionMaxScore,
           isCorrect,
           choices,
         });
+      }
+
+      // Adding up every answer would count conditional children on top of their
+      // parent, so use the totals saved with the response
+      if (isQuizForm) {
+        totalScore = response.totalScore ?? totalScore;
+        maxScore = response.maxScore || form.totalscore || maxScore;
       }
 
       const scorePercentage = maxScore > 0 ? (totalScore / maxScore) * 100 : 0;
@@ -231,7 +249,7 @@ export class FormResponseUtilityController {
       ).length;
 
       const emailData = {
-        to: recipientEmail,
+        to: response.respondentEmail,
         formTitle: form.title || "Untitled Form",
         formDescription: form.description
           ? contentTitleToString(form.description)
@@ -259,7 +277,7 @@ export class FormResponseUtilityController {
         return res.status(200).json({
           ...ReturnCode(200, "Response card email sent successfully"),
           data: {
-            sentTo: recipientEmail,
+            sentTo: response.respondentEmail,
             totalScore,
             maxScore,
             scorePercentage: scorePercentage.toFixed(1),

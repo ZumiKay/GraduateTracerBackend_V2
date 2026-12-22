@@ -323,6 +323,14 @@ describe("ResponseProcessingService", () => {
     /* -------------------------------------------------------------------------- */
     describe("updateResponseScores", () => {
         const responseId = new mongoose_1.Types.ObjectId().toString();
+        // The form's questions, used to count conditional children correctly
+        beforeEach(() => {
+            Content_model_1.default.find.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue([]),
+                }),
+            });
+        });
         test("should throw error for empty or invalid scores array", async () => {
             await expect(ResponseProcessingService_1.ResponseProcessingService.updateResponseScores({
                 responseId,
@@ -358,6 +366,7 @@ describe("ResponseProcessingService", () => {
                 totalScore: 5,
                 completionStatus: Response_model_1.ResponseCompletionStatus.submitted,
                 save: mockSave,
+                markModified: jest.fn(),
             };
             Response_model_1.default.findById.mockReturnValue({
                 select: jest.fn().mockResolvedValue(mockResponse),
@@ -437,6 +446,14 @@ describe("ResponseProcessingService", () => {
     /* -------------------------------------------------------------------------- */
     describe("recalculateResponseTotalScore", () => {
         const responseId = new mongoose_1.Types.ObjectId().toString();
+        // The form's questions, used to count conditional children correctly
+        beforeEach(() => {
+            Content_model_1.default.find.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue([]),
+                }),
+            });
+        });
         test("should throw error if response is not found", async () => {
             Response_model_1.default.findById.mockReturnValue({
                 select: jest.fn().mockResolvedValue(null),

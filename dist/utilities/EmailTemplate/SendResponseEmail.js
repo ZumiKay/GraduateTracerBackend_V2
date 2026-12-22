@@ -75,7 +75,7 @@ const generateResponseHTML = (form, response) => {
                     answerHTML =
                         JSON.stringify(responseItem.answer) || "No answer provided";
             }
-            const score = responseItem.score !== undefined ? responseItem.score : "Not scored";
+            const score = responseItem.splitScore ?? responseItem.score ?? "Not scored";
             questionsHTML += `
           <div style="margin-bottom: 20px; padding: 15px; border: 1px solid #e0e0e0; border-radius: 8px;">
             <h3 style="color: #333; margin-bottom: 10px; font-size: 16px;">${escapeHtml(questionTitle)}</h3>

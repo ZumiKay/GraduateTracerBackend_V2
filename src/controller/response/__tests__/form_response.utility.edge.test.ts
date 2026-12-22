@@ -6,6 +6,7 @@ import { ResponseValidationService } from "../../../services/ResponseValidationS
 import { CustomRequest } from "../../../types/customType";
 import { Types } from "mongoose";
 import { ROLE } from "../../../model/User.model";
+import EmailService from "../../../services/EmailService";
 
 jest.mock("../../../model/Form.model");
 jest.mock("../../../model/Response.model");
@@ -325,6 +326,76 @@ describe("FormResponseUtility Edge Case & Resilience Tests", () => {
       );
 
       expect(mockStatus).toHaveBeenCalledWith(404);
+    });
+  });
+
+  describe("SendResponseCardEmail", () => {
+    const responseId = new Types.ObjectId().toString();
+
+    const mockStoredResponse = (value: unknown) =>
+      (FormResponse.findById as jest.Mock).mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue(value),
+          }),
+        }),
+      });
+
+    test("refuses to send a response to any address but the respondent's own", async () => {
+      mockStoredResponse({
+        _id: responseId,
+        respondentEmail: "student@example.com",
+        formId: { title: "Quiz", type: "QUIZ" },
+        responseset: [],
+      });
+      mockReq = {
+        body: { responseId, recipientEmail: "attacker@example.com" },
+      };
+
+      await FormResponseUtilityController.SendResponseCardEmail(
+        mockReq as CustomRequest,
+        mockRes as Response,
+      );
+
+      expect(mockStatus).toHaveBeenCalledWith(404);
+      expect(EmailService.prototype.sendResponseCardEmail).not.toHaveBeenCalled();
+    });
+
+    test("sends the copy to the respondent's stored email", async () => {
+      mockStoredResponse({
+        _id: responseId,
+        respondentEmail: "student@example.com",
+        formId: { title: "Quiz", type: "QUIZ" },
+        responseset: [],
+      });
+      (EmailService.prototype.sendResponseCardEmail as jest.Mock).mockResolvedValue(true);
+      mockReq = {
+        body: { responseId, recipientEmail: "Student@Example.com " },
+      };
+
+      await FormResponseUtilityController.SendResponseCardEmail(
+        mockReq as CustomRequest,
+        mockRes as Response,
+      );
+
+      expect(mockStatus).toHaveBeenCalledWith(200);
+      expect(EmailService.prototype.sendResponseCardEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: "student@example.com" }),
+      );
+    });
+
+    test("returns 400 for a malformed response ID without a lookup", async () => {
+      mockReq = {
+        body: { responseId: { $ne: null }, recipientEmail: "a@example.com" },
+      };
+
+      await FormResponseUtilityController.SendResponseCardEmail(
+        mockReq as CustomRequest,
+        mockRes as Response,
+      );
+
+      expect(mockStatus).toHaveBeenCalledWith(400);
+      expect(FormResponse.findById).not.toHaveBeenCalled();
     });
   });
 });

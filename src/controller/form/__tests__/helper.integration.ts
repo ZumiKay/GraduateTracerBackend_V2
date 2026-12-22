@@ -33,6 +33,8 @@ export const mockTrafficMiddleware = () =>
       LoginRateLimit: (req: any, res: any, next: any) => next(),
       ApiRateLimit: (req: any, res: any, next: any) => next(),
       PasswordResetRateLimit: (req: any, res: any, next: any) => next(),
+      RespondentLoginRateLimit: (req: any, res: any, next: any) => next(),
+      ResponseCopyRateLimit: (req: any, res: any, next: any) => next(),
       Ratelimit: (req: any, res: any, next: any) => next(),
     },
   }));

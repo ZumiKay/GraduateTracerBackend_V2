@@ -73,6 +73,10 @@ export interface ContentType {
   validationWarning?: ValidationErrorCodeType[];
   isBonusScore?: boolean;
   useChildScoreSum?: boolean;
+  // Parent and its conditional children share one score (see ConditionalScoringService)
+  useSharedScore?: boolean;
+  // With useSharedScore: a wrong parent answer means 0 for the parent and its children
+  isStrictSharedScore?: boolean;
   require?: boolean;
   page?: number;
   hasAnswer?: boolean; // Flag to indicate if question has an answer
@@ -233,6 +237,12 @@ const ContentSchema = new Schema<ContentType>(
       type: Boolean,
     },
     useChildScoreSum: {
+      type: Boolean,
+    },
+    useSharedScore: {
+      type: Boolean,
+    },
+    isStrictSharedScore: {
       type: Boolean,
     },
   },

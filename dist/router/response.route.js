@@ -14,9 +14,10 @@ const formsession_controller_1 = __importDefault(require("../controller/form/for
 const form_response_return_controller_1 = __importDefault(require("../controller/response/form_response_return.controller"));
 const analytics_controller_1 = __importDefault(require("../controller/analytics/analytics.controller"));
 const form_response_controller_3 = require("../controller/form/form.response.controller");
+const Traffic_middleware_1 = __importDefault(require("../middleware/Traffic.middleware"));
 const ResponseRouter = (0, express_1.Router)();
 //Form session management
-ResponseRouter.post("/respondentlogin", formsession_controller_1.default.RespondentLogin);
+ResponseRouter.post("/respondentlogin", Traffic_middleware_1.default.RespondentLoginRateLimit, formsession_controller_1.default.RespondentLogin);
 ResponseRouter.get("/verifyformsession/:formId", formsession_controller_1.default.SessionVerification);
 ResponseRouter.patch("/sessionremoval/:code", formsession_controller_1.default.ReplaceSession);
 ResponseRouter.delete("/sessionlogout/:formId", Formsession_middleware_1.default.VerifyFormsession, formsession_controller_1.default.SignOut);
@@ -49,8 +50,10 @@ ResponseRouter.put("/batch-update-scores", User_middleware_1.default.VerifyToken
 ResponseRouter.delete("/:responseId", User_middleware_1.default.VerifyToken, form_response_controller_1.default.DeleteResponse);
 // Bulk delete responses
 ResponseRouter.delete("/bulk/delete", User_middleware_1.default.VerifyToken, form_response_controller_1.default.BulkDeleteResponses);
-// Send response as card email
-ResponseRouter.post("/send-card-email", form_response_controller_1.default.SendResponseCardEmail);
+// Send a copy of a response to the respondent's own email. No login: on
+// submit-once forms the respondent's session ends at submission. The
+// handler only ever sends to the email stored on the response.
+ResponseRouter.post("/send-card-email", Traffic_middleware_1.default.ResponseCopyRateLimit, form_response_controller_1.default.SendResponseCardEmail);
 //Return Response to user through email
 ResponseRouter.post("/return", User_middleware_1.default.VerifyToken, form_response_return_controller_1.default.ReturnResponse);
 ResponseRouter.get("/:formId/:responseId/export/pdf", User_middleware_1.default.VerifyToken, form_response_controller_2.default.ExportResponsePDF);

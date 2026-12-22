@@ -16,6 +16,13 @@ import EmailService from "./EmailService";
 import User from "../model/User.model";
 import { RespondentTrackingService } from "./RespondentTrackingService";
 import { CustomRequest } from "../types/customType";
+import {
+  applySharedScores,
+  applySplitScoreParents,
+  calculateResponseTotal,
+  mirrorSharedScoreEdits,
+  setSplitScores,
+} from "./ConditionalScoringService";
 
 interface ValidateResultReturnType {
   errormess?: string;
@@ -194,13 +201,22 @@ export class ResponseProcessingService {
       });
     }
 
-    totalScore =
-      SolutionValidationService.calculateResponseTotalScore(scoredResponses);
+    // Conditional questions: shared or split scores, and children counted
+    // inside their parent rather than on top of it
+    const allFormQuestions =
+      scoredResponses.length > 0 ? await Content.find({ formId }).lean() : [];
+    if (isAutoScored && scoredResponses.length > 0) {
+      scoredResponses = applySharedScores(
+        applySplitScoreParents(scoredResponses, allFormQuestions),
+        allFormQuestions,
+      );
+      setSplitScores(scoredResponses, allFormQuestions);
+    }
+    totalScore = calculateResponseTotal(scoredResponses, allFormQuestions);
 
     //?Condition question extraScore procession
     let extraScore: number | undefined;
     if (isAutoScored && scoredResponses.length > 0) {
-      const allFormQuestions = await Content.find({ formId }).lean();
       const extraScoreQIds = new Set<string>();
       for (const q of allFormQuestions) {
         if (!q.parentcontent) continue;
@@ -218,9 +234,11 @@ export class ResponseProcessingService {
           (i) => typeof i.score === "number" && (i.score as number) > 0,
         );
         const baseScore = Math.min(
-          scoredEntries
-            .filter((i) => !extraScoreQIds.has(i.question.toString()))
-            .reduce((s, r) => s + (r.score ?? 0), 0),
+          calculateResponseTotal(
+            scoredResponses,
+            allFormQuestions,
+            extraScoreQIds,
+          ),
           form.totalscore ?? 0,
         );
         const extra = scoredEntries
@@ -467,12 +485,15 @@ export class ResponseProcessingService {
       throw new Error("Response not found");
     }
 
+    const formContents = await Content.find({ formId: response.formId })
+      .select("_id score isBonusScore useChildScoreSum useSharedScore isStrictSharedScore parentcontent")
+      .lean();
+
     const [questionScoreMap, questionCommentMap] = [
       new Map(scores.map((s) => [s.questionId.toString(), s.score])),
       new Map(scores.map((c) => [c.questionId.toString(), c.comment])),
     ];
 
-    let updatedTotalScore = 0;
     let updatedCount = 0;
 
     response.responseset.forEach((responseItem) => {
@@ -492,9 +513,6 @@ export class ResponseProcessingService {
         if (newComment) responseItem.comment = newComment;
         updatedCount++;
       }
-
-      // Calculate new total score
-      updatedTotalScore += responseItem.score || 0;
     });
 
     if (updatedCount === 0) {
@@ -504,6 +522,19 @@ export class ResponseProcessingService {
       };
     }
 
+    // A shared score is one score for the parent and its answered children
+    const editedScores = new Map<string, number>();
+    for (const [questionId, score] of questionScoreMap) {
+      if (typeof score === "number") editedScores.set(questionId, score);
+    }
+    mirrorSharedScoreEdits(response.responseset, formContents, editedScores);
+    setSplitScores(response.responseset, formContents);
+    response.markModified("responseset");
+
+    const updatedTotalScore = calculateResponseTotal(
+      response.responseset,
+      formContents,
+    );
     response.totalScore = updatedTotalScore;
     response.completionStatus = ResponseCompletionStatus.completed;
 
@@ -567,16 +598,19 @@ export class ResponseProcessingService {
 
   static async recalculateResponseTotalScore(responseId: string) {
     const response = await FormResponse.findById(responseId).select(
-      "responseset totalScore",
+      "responseset totalScore formId",
     );
 
     if (!response) {
       throw new Error("Response not found");
     }
 
-    const calculatedTotal = response.responseset.reduce(
-      (sum, item) => sum + (item.score || 0),
-      0,
+    const formContents = await Content.find({ formId: response.formId })
+      .select("_id score isBonusScore useChildScoreSum useSharedScore isStrictSharedScore parentcontent")
+      .lean();
+    const calculatedTotal = calculateResponseTotal(
+      response.responseset,
+      formContents,
     );
 
     if (calculatedTotal !== response.totalScore) {

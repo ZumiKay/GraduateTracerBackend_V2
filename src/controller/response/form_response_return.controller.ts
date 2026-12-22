@@ -214,7 +214,7 @@ const buildQuestionsHtml = (
               </div>
             ` : ""}
             ${hasScore && resp.score !== undefined ? `
-              <div style="text-align: right; margin-top: 10px; color: #7c3aed; font-weight: bold;">Score: ${resp.score} / ${question.score || 0}</div>
+              <div style="text-align: right; margin-top: 10px; color: #7c3aed; font-weight: bold;">Score: ${resp.splitScore ?? resp.score} / ${resp.splitMaxScore ?? (question.score || 0)}</div>
             ` : ""}
             ${resp.comment ? `
               <div style="background-color: #fef3c7; border-left: 3px solid #f59e0b; padding: 12px; margin-top: 10px; border-radius: 4px;">

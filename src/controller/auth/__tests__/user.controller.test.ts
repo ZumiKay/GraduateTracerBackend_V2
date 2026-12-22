@@ -9,10 +9,17 @@ import User, { ROLE } from "../../../model/User.model";
 import { CustomRequest } from "../../../types/customType";
 import bcrypt from "bcrypt";
 import { Types } from "mongoose";
+import Usersession from "../../../model/Usersession.model";
+import {
+  checkVerificationCode,
+  clearVerificationCode,
+} from "../../../utilities/verificationCode";
 
 jest.mock("../../../model/User.model");
 jest.mock("../../../utilities/email");
 jest.mock("bcrypt");
+jest.mock("../../../model/Usersession.model");
+jest.mock("../../../utilities/verificationCode");
 
 describe("User Controller Unit Tests", () => {
   let mockReq: Partial<CustomRequest>;
@@ -79,7 +86,14 @@ describe("User Controller Unit Tests", () => {
   });
 
   describe("RegisterUser", () => {
-    test("returns 400 if user with same name or email already exists", async () => {
+    const mockFindOneResult = (value: unknown) =>
+      (User.findOne as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(value),
+        }),
+      });
+
+    test("returns 400 if a user with the same email already exists", async () => {
       mockReq = {
         body: {
           email: "existing@example.com",
@@ -88,10 +102,11 @@ describe("User Controller Unit Tests", () => {
         },
       };
 
-      (User.findOne as jest.Mock).mockResolvedValue({ _id: "some-id" });
+      mockFindOneResult({ _id: "some-id" });
 
       await RegisterUser(mockReq as Request, mockRes as Response);
 
+      expect(User.findOne).toHaveBeenCalledWith({ email: "existing@example.com" });
       expect(mockStatus).toHaveBeenCalledWith(400);
       expect(mockJson).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -110,7 +125,7 @@ describe("User Controller Unit Tests", () => {
         },
       };
 
-      (User.findOne as jest.Mock).mockResolvedValue(null);
+      mockFindOneResult(null);
       (bcrypt.genSaltSync as jest.Mock).mockReturnValue("salt");
       (bcrypt.hashSync as jest.Mock).mockReturnValue("hashedPassword");
       (User.create as jest.Mock).mockResolvedValue({});
@@ -122,11 +137,40 @@ describe("User Controller Unit Tests", () => {
         expect.objectContaining({ code: 201, message: "User registered" }),
       );
     });
+
+    test("ignores role, code and other extra fields in the body", async () => {
+      mockReq = {
+        body: {
+          email: "new@example.com",
+          name: "NewName",
+          password: "Password123!",
+          role: ROLE.ADMIN,
+          code: "123456",
+          _id: new Types.ObjectId().toString(),
+        },
+      };
+
+      mockFindOneResult(null);
+      (bcrypt.hashSync as jest.Mock).mockReturnValue("hashedPassword");
+      (User.create as jest.Mock).mockResolvedValue({});
+
+      await RegisterUser(mockReq as Request, mockRes as Response);
+
+      expect(User.create).toHaveBeenCalledWith({
+        email: "new@example.com",
+        name: "NewName",
+        role: ROLE.USER,
+        password: "hashedPassword",
+      });
+    });
   });
 
   describe("EditUser", () => {
+    const ownId = new Types.ObjectId().toString();
+    const otherId = new Types.ObjectId().toString();
+
     test("returns 401 if unauthenticated", async () => {
-      mockReq = { user: undefined, body: { _id: "123", edittype: "name" } };
+      mockReq = { user: undefined, body: { _id: ownId, edittype: "name" } };
 
       await EditUser(mockReq as CustomRequest, mockRes as Response);
 
@@ -135,8 +179,8 @@ describe("User Controller Unit Tests", () => {
 
     test("returns 403 when user attempts to edit another user profile (IDOR protection)", async () => {
       mockReq = {
-        user: { sub: "user-id-1", role: ROLE.USER },
-        body: { _id: "victim-user-id", edittype: "name", name: "HackedName" },
+        user: { sub: ownId, role: ROLE.USER },
+        body: { _id: otherId, edittype: "name", name: "HackedName" },
       };
 
       await EditUser(mockReq as CustomRequest, mockRes as Response);
@@ -146,8 +190,8 @@ describe("User Controller Unit Tests", () => {
 
     test("returns 400 if missing _id or edittype", async () => {
       mockReq = {
-        user: { sub: "user-id-1", role: ROLE.USER },
-        body: { _id: "user-id-1" },
+        user: { sub: ownId, role: ROLE.USER },
+        body: { _id: ownId },
       };
 
       await EditUser(mockReq as CustomRequest, mockRes as Response);
@@ -157,8 +201,8 @@ describe("User Controller Unit Tests", () => {
 
     test("edits name successfully when username is not taken", async () => {
       mockReq = {
-        user: { sub: "user-id-1", role: ROLE.USER },
-        body: { _id: "user-id-1", edittype: "name", name: "NewName" },
+        user: { sub: ownId, role: ROLE.USER },
+        body: { _id: ownId, edittype: "name", name: "NewName" },
       };
 
       (User.findOne as jest.Mock).mockReturnValue({
@@ -170,15 +214,15 @@ describe("User Controller Unit Tests", () => {
 
       expect(mockStatus).toHaveBeenCalledWith(200);
       expect(User.updateOne).toHaveBeenCalledWith(
-        { _id: "user-id-1" },
+        { _id: ownId },
         { name: "NewName" },
       );
     });
 
     test("returns 400 when attempting to change name to one that is already taken", async () => {
       mockReq = {
-        user: { sub: "user-id-1", role: ROLE.USER },
-        body: { _id: "user-id-1", edittype: "name", name: "TakenName" },
+        user: { sub: ownId, role: ROLE.USER },
+        body: { _id: ownId, edittype: "name", name: "TakenName" },
       };
 
       (User.findOne as jest.Mock).mockReturnValue({
@@ -195,52 +239,154 @@ describe("User Controller Unit Tests", () => {
 
     test("edits password successfully when old password matches", async () => {
       mockReq = {
-        user: { sub: "user-id-1", role: ROLE.USER },
+        user: { sub: ownId, role: ROLE.USER },
         body: {
-          _id: "user-id-1",
+          _id: ownId,
           edittype: "password",
           password: "oldPassword",
-          newpassword: "newPassword123",
+          newpassword: "newPassword123!",
         },
+        cookies: {},
       };
 
-      (User.findById as jest.Mock).mockResolvedValue({
-        _id: "user-id-1",
-        password: "hashedOldPassword",
+      (User.findById as jest.Mock).mockReturnValue({
+        select: jest.fn().mockResolvedValue({
+          _id: ownId,
+          password: "hashedOldPassword",
+        }),
       });
       (bcrypt.compareSync as jest.Mock).mockReturnValue(true);
       (bcrypt.genSaltSync as jest.Mock).mockReturnValue("salt");
       (bcrypt.hashSync as jest.Mock).mockReturnValue("newHashedPassword");
-      (User.findByIdAndUpdate as jest.Mock).mockResolvedValue({});
+      (User.updateOne as jest.Mock).mockResolvedValue({});
+      (Usersession.deleteMany as jest.Mock).mockResolvedValue({});
 
       await EditUser(mockReq as CustomRequest, mockRes as Response);
 
       expect(mockStatus).toHaveBeenCalledWith(200);
-      expect(User.findByIdAndUpdate).toHaveBeenCalledWith("user-id-1", {
-        password: "newHashedPassword",
-      });
+      expect(User.updateOne).toHaveBeenCalledWith(
+        { _id: ownId },
+        { password: "newHashedPassword" },
+      );
+      // Other sessions of the account are signed out
+      expect(Usersession.deleteMany).toHaveBeenCalled();
     });
 
     test("returns 400 when old password is incorrect", async () => {
       mockReq = {
-        user: { sub: "user-id-1", role: ROLE.USER },
+        user: { sub: ownId, role: ROLE.USER },
         body: {
-          _id: "user-id-1",
+          _id: ownId,
           edittype: "password",
           password: "wrongPassword",
-          newpassword: "newPassword123",
+          newpassword: "newPassword123!",
         },
       };
 
-      (User.findById as jest.Mock).mockResolvedValue({
-        _id: "user-id-1",
-        password: "hashedOldPassword",
+      (User.findById as jest.Mock).mockReturnValue({
+        select: jest.fn().mockResolvedValue({
+          _id: ownId,
+          password: "hashedOldPassword",
+        }),
       });
       (bcrypt.compareSync as jest.Mock).mockReturnValue(false);
 
       await EditUser(mockReq as CustomRequest, mockRes as Response);
 
       expect(mockStatus).toHaveBeenCalledWith(400);
+      expect(User.updateOne).not.toHaveBeenCalled();
+    });
+
+    test("refuses a weak new password", async () => {
+      mockReq = {
+        user: { sub: ownId, role: ROLE.USER },
+        body: {
+          _id: ownId,
+          edittype: "password",
+          password: "oldPassword",
+          newpassword: "short",
+        },
+      };
+
+      await EditUser(mockReq as CustomRequest, mockRes as Response);
+
+      expect(mockStatus).toHaveBeenCalledWith(400);
+      expect(User.findById).not.toHaveBeenCalled();
+    });
+
+    test("does not change the email without a valid code", async () => {
+      mockReq = {
+        user: { sub: ownId, role: ROLE.USER },
+        body: {
+          _id: ownId,
+          edittype: "email",
+          type: "edit",
+          email: "new@example.com",
+        },
+      };
+
+      (checkVerificationCode as jest.Mock).mockResolvedValue(null);
+
+      await EditUser(mockReq as CustomRequest, mockRes as Response);
+
+      expect(mockStatus).toHaveBeenCalledWith(400);
+      expect(User.updateOne).not.toHaveBeenCalled();
+    });
+
+    test("does not change the email when the code was issued for another address", async () => {
+      mockReq = {
+        user: { sub: ownId, role: ROLE.USER },
+        body: {
+          _id: ownId,
+          edittype: "email",
+          type: "edit",
+          email: "attacker@example.com",
+          code: "123456",
+        },
+      };
+
+      (checkVerificationCode as jest.Mock).mockResolvedValue({
+        userId: ownId,
+        pendingEmail: "new@example.com",
+      });
+
+      await EditUser(mockReq as CustomRequest, mockRes as Response);
+
+      expect(mockStatus).toHaveBeenCalledWith(400);
+      expect(User.updateOne).not.toHaveBeenCalled();
+    });
+
+    test("changes the email when the code matches the new address", async () => {
+      mockReq = {
+        user: { sub: ownId, role: ROLE.USER },
+        body: {
+          _id: ownId,
+          edittype: "email",
+          type: "edit",
+          email: "new@example.com",
+          code: "123456",
+        },
+      };
+
+      (checkVerificationCode as jest.Mock).mockResolvedValue({
+        userId: ownId,
+        pendingEmail: "new@example.com",
+      });
+      (User.findOne as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(null),
+        }),
+      });
+      (User.updateOne as jest.Mock).mockResolvedValue({});
+
+      await EditUser(mockReq as CustomRequest, mockRes as Response);
+
+      expect(mockStatus).toHaveBeenCalledWith(200);
+      expect(User.updateOne).toHaveBeenCalledWith(
+        { _id: ownId },
+        { email: "new@example.com" },
+      );
+      expect(clearVerificationCode).toHaveBeenCalledWith(ownId);
     });
   });
 

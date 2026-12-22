@@ -194,6 +194,20 @@ describe("FormValidationService.validateContent", () => {
       expect(result.warnings).toHaveLength(1);
     });
 
+    it("doesn't ask for an answer key on a shared-score parent that only picks a topic", () => {
+      const picker = MockContentFactory.createMultipleChoiceContent({
+        formId,
+        qIdx: 1,
+        score: 5,
+        answer: undefined,
+        useSharedScore: true,
+      });
+      expect(FormValidationService.validateContent({ content: picker }).warnings).toHaveLength(0);
+
+      const noScore = { ...picker, score: 0 };
+      expect(FormValidationService.validateContent({ content: noScore }).warnings).toHaveLength(1);
+    });
+
     it("is valid when child score equals parentScore", () => {
       const parentId = new Types.ObjectId().toString();
       const content = MockContentFactory.createMinimalContent(

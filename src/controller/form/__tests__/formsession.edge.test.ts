@@ -3,9 +3,14 @@ import FormsessionService from "../formsession.controller";
 import Formsession from "../../../model/Formsession.model";
 import { CustomRequest } from "../../../types/customType";
 import { Types } from "mongoose";
+import Form from "../../../model/Form.model";
+import User from "../../../model/User.model";
+import bcrypt from "bcrypt";
 
 jest.mock("../../../model/Formsession.model");
 jest.mock("../../../model/Form.model");
+jest.mock("../../../model/User.model");
+jest.mock("bcrypt");
 
 describe("Formsession Edge Case & Replay Protection Tests", () => {
   let mockReq: Partial<CustomRequest>;
@@ -200,6 +205,72 @@ describe("Formsession Edge Case & Replay Protection Tests", () => {
       expect(mockJson).toHaveBeenCalledWith(
         expect.objectContaining({ message: "Session Terminated" }),
       );
+    });
+  });
+
+  describe("RespondentLogin", () => {
+    const formId = new Types.ObjectId().toString();
+
+    beforeEach(() => {
+      process.env.REFRESH_TOKEN_COOKIE = "refresh_token";
+      (Form.findById as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              type: "QUIZ",
+              totalscore: 10,
+              setting: { acceptResponses: true, acceptGuest: false },
+            }),
+          }),
+        }),
+      });
+      (User.findOne as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              email: "victim@example.com",
+              password: "hashed",
+            }),
+          }),
+        }),
+      });
+    });
+
+    const login = (body: Record<string, unknown>, cookies: Record<string, string> = {}) =>
+      FormsessionService.RespondentLogin(
+        { body: { formId, ...body }, cookies } as never,
+        mockRes as Response,
+      );
+
+    test("refuses an `existed` value other than \"1\" instead of skipping the password", async () => {
+      await login({ email: "victim@example.com", existed: "0" });
+
+      expect(mockStatus).toHaveBeenCalledWith(400);
+      expect(Formsession.create).not.toHaveBeenCalled();
+      expect(mockCookie).not.toHaveBeenCalled();
+    });
+
+    test("requires a password for a registered-user login", async () => {
+      await login({ email: "victim@example.com" });
+
+      expect(mockStatus).toHaveBeenCalledWith(400);
+      expect(Formsession.create).not.toHaveBeenCalled();
+    });
+
+    test("refuses a wrong password", async () => {
+      (bcrypt.compareSync as jest.Mock).mockReturnValue(false);
+
+      await login({ email: "victim@example.com", password: "guess" });
+
+      expect(mockStatus).toHaveBeenCalledWith(401);
+      expect(Formsession.create).not.toHaveBeenCalled();
+    });
+
+    test("refuses existed=\"1\" without the user's own login session", async () => {
+      await login({ existed: "1" });
+
+      expect(mockStatus).toHaveBeenCalledWith(401);
+      expect(Formsession.create).not.toHaveBeenCalled();
     });
   });
 

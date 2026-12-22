@@ -72,7 +72,7 @@ class FormResponseSubmissionController {
                     submissionId,
                 });
             }
-            const { responseSet = [], respondentEmail, respondentName, } = req.body;
+            const { responseSet = [], respondentName: bodyName } = req.body;
             const { formId } = req.params;
             const form = await Form_model_1.default.findById(formId)
                 .select("setting type title totalscore")
@@ -80,6 +80,23 @@ class FormResponseSubmissionController {
             if (!form) {
                 return res.status(404).json((0, helper_1.ReturnCode)(404, "Form not found"));
             }
+            // Who is submitting comes from the respondent's verified session, never
+            // from the request body: otherwise anyone could submit as any email.
+            // Forms that don't ask for email have no session and record no email.
+            const session = req.formsession?.sub
+                ? await Formsession_model_1.default.findOne({
+                    session_id: req.formsession.sub,
+                    form: formId,
+                })
+                    .select("respondentEmail respondentName")
+                    .lean()
+                : null;
+            if (form.setting?.email && !session?.respondentEmail) {
+                return res.status(401).json((0, helper_1.ReturnCode)(401, "Please log in to submit"));
+            }
+            const respondentEmail = session?.respondentEmail;
+            const respondentName = session?.respondentName ??
+                (typeof bodyName === "string" ? bodyName : undefined);
             //Prepare submission data
             let submissionDataWithTracking;
             const baseSubmissionData = {

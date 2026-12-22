@@ -60,6 +60,8 @@ jest.mock("../../../middleware/Traffic.middleware", () => ({
         LoginRateLimit: (req, res, next) => next(),
         ApiRateLimit: (req, res, next) => next(),
         PasswordResetRateLimit: (req, res, next) => next(),
+        RespondentLoginRateLimit: (req, res, next) => next(),
+        ResponseCopyRateLimit: (req, res, next) => next(),
         Ratelimit: (req, res, next) => next(),
     },
 }));
@@ -206,19 +208,19 @@ describe("Authentication Controller - Docker Integration Tests", () => {
             expect(res.body.data.isAuthenticated).toBe(true);
             expect(res.body.data.user.email).toBe(sampleUserData.email);
         });
-        test("returns 401 when session cookie is missing", async () => {
+        test("returns isAuthenticated: false when session cookie is missing", async () => {
             const res = await (0, supertest_1.default)(app_1.default).get(process.env.API_BASEURL + "/checksession");
-            expect(res.status).toBe(401);
-            expect(res.body).toStrictEqual((0, helper_1.ReturnCode)(401, "No session found"));
+            expect(res.status).toBe(200);
+            expect(res.body.data).toStrictEqual({ user: null, isAuthenticated: false });
         });
-        test("returns 401 when session has been removed from database", async () => {
+        test("returns isAuthenticated: false when session has been removed from database", async () => {
             sessionCache_1.default.clear();
             await Usersession_model_1.default.deleteMany({});
             const res = await (0, supertest_1.default)(app_1.default)
                 .get(process.env.API_BASEURL + "/checksession")
                 .set("Cookie", [refreshCookieHeader]);
-            expect(res.status).toBe(401);
-            expect(res.body).toStrictEqual((0, helper_1.ReturnCode)(401, "Session expired"));
+            expect(res.status).toBe(200);
+            expect(res.body.data).toStrictEqual({ user: null, isAuthenticated: false });
         });
     });
     describe("POST /refreshtoken - Real Token Rotation", () => {
@@ -348,12 +350,13 @@ describe("Authentication Controller - Docker Integration Tests", () => {
             // Verify session is deleted from MongoDB
             session = await Usersession_model_1.default.findOne({ session_id: refreshToken });
             expect(session).toBeNull();
-            // Verify subsequent checksession fails
+            // Verify subsequent checksession reports logged out
             sessionCache_1.default.clear();
             const checkRes = await (0, supertest_1.default)(app_1.default)
                 .get(process.env.API_BASEURL + "/checksession")
                 .set("Cookie", [refreshCookieHeader]);
-            expect(checkRes.status).toBe(401);
+            expect(checkRes.status).toBe(200);
+            expect(checkRes.body.data.isAuthenticated).toBe(false);
         });
     });
 });

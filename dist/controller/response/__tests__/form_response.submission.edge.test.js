@@ -176,6 +176,14 @@ describe("Form Response Submission & Scoring Edge Tests", () => {
                 responseId: validResponseId,
                 completionStatus: "completed",
             });
+            Formsession_model_1.default.findOne.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue({
+                        respondentEmail: "jane@example.com",
+                        respondentName: "Jane Doe",
+                    }),
+                }),
+            });
             Formsession_model_1.default.deleteOne.mockResolvedValue({ acknowledged: true });
             notification_controller_1.NotificationController.NotifyNewResponse.mockResolvedValue([]);
             await form_response_submission_controller_1.default.SubmitFormResponse(mockReq, mockRes);
@@ -184,6 +192,68 @@ describe("Form Response Submission & Scoring Edge Tests", () => {
             expect(mockClearCookie).toHaveBeenCalledWith("refresh_resp_cookie");
             expect(Formsession_model_1.default.deleteOne).toHaveBeenCalledWith({ session_id: "session-abc-123" });
             expect(notification_controller_1.NotificationController.NotifyNewResponse).toHaveBeenCalledWith(validFormId, validResponseId, expect.objectContaining({ name: "Jane Doe", email: "jane@example.com" }));
+        });
+        test("records the email from the respondent's session, not the one in the body", async () => {
+            mockReq = {
+                params: { formId: validFormId },
+                body: {
+                    responseSet: [{ question: validQuestionId, response: "Answer A" }],
+                    respondentName: "Someone",
+                    respondentEmail: "victim@example.com",
+                },
+                formsession: { sub: "session-abc-123" },
+            };
+            Form_model_1.default.findById.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue({
+                        _id: validFormId,
+                        type: "normal",
+                        title: "Tracer Survey",
+                        setting: { acceptResponses: true, email: true },
+                    }),
+                }),
+            });
+            Formsession_model_1.default.findOne.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue({
+                        respondentEmail: "real@example.com",
+                        respondentName: "Real Person",
+                    }),
+                }),
+            });
+            RespondentTrackingService_1.RespondentTrackingService.createSubmissionWithTracking.mockImplementation((data) => data);
+            RespondentTrackingService_1.RespondentTrackingService.checkRespondentExists.mockResolvedValue({ hasResponded: false });
+            ResponseProcessingService_1.ResponseProcessingService.processNormalFormSubmission.mockResolvedValue({ responseId: validResponseId });
+            notification_controller_1.NotificationController.NotifyNewResponse.mockResolvedValue([]);
+            await form_response_submission_controller_1.default.SubmitFormResponse(mockReq, mockRes);
+            expect(mockStatus).toHaveBeenCalledWith(200);
+            expect(RespondentTrackingService_1.RespondentTrackingService.createSubmissionWithTracking).toHaveBeenCalledWith(expect.objectContaining({
+                respondentEmail: "real@example.com",
+                respondentName: "Real Person",
+            }), mockReq);
+            expect(notification_controller_1.NotificationController.NotifyNewResponse).toHaveBeenCalledWith(validFormId, validResponseId, expect.objectContaining({ email: "real@example.com" }));
+        });
+        test("returns 401 for a form that requires email when there is no session", async () => {
+            mockReq = {
+                params: { formId: validFormId },
+                body: {
+                    responseSet: [{ question: validQuestionId, response: "Answer A" }],
+                    respondentEmail: "victim@example.com",
+                },
+            };
+            Form_model_1.default.findById.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue({
+                        _id: validFormId,
+                        type: "quiz",
+                        title: "Quiz",
+                        setting: { acceptResponses: true, email: true },
+                    }),
+                }),
+            });
+            await form_response_submission_controller_1.default.SubmitFormResponse(mockReq, mockRes);
+            expect(mockStatus).toHaveBeenCalledWith(401);
+            expect(ResponseProcessingService_1.ResponseProcessingService.processFormSubmission).not.toHaveBeenCalled();
         });
     });
     describe("UpdateResponseScore Edge Boundaries", () => {

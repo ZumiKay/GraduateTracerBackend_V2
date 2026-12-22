@@ -63,6 +63,34 @@ describe("Form Controller Unit Tests", () => {
         }),
       );
     });
+
+    test("ignores ownership, collaborator and score fields in the body", async () => {
+      const otherUserId = new Types.ObjectId().toString();
+      mockReq = {
+        user: { sub: primaryOwnerId, role: ROLE.USER },
+        body: {
+          title: "Test Form",
+          type: "QUIZ",
+          owners: [otherUserId],
+          editors: [otherUserId],
+          totalscore: 999,
+          pendingCollarborators: [{ code: "x" }],
+          setting: { submitonce: true, unknownKey: "x" },
+        },
+      };
+
+      (Form.create as jest.Mock).mockResolvedValue({ _id: new Types.ObjectId() });
+
+      await CreateForm(mockReq as CustomRequest, mockRes as Response);
+
+      const created = (Form.create as jest.Mock).mock.calls[0][0];
+      expect(created).toEqual({
+        title: "Test Form",
+        type: "QUIZ",
+        setting: { submitonce: true },
+        user: new Types.ObjectId(primaryOwnerId),
+      });
+    });
   });
 
   describe("EditForm", () => {
@@ -137,6 +165,39 @@ describe("Form Controller Unit Tests", () => {
       expect(mockJson).toHaveBeenCalledWith(
         expect.objectContaining({ code: 200, message: "Form Updated" }),
       );
+    });
+
+    test("an editor can't take over the form by sending ownership fields", async () => {
+      mockReq = {
+        user: { sub: editorId, role: ROLE.USER },
+        body: {
+          data: {
+            _id: formId,
+            type: "QUIZ",
+            user: editorId,
+            owners: [],
+            editors: [],
+            pendingOwnershipTransfer: { toUser: editorId },
+            setting: { acceptResponses: false, "nested.$where": "x" },
+          },
+        },
+      };
+
+      (Form.findById as jest.Mock).mockResolvedValue({
+        _id: formId,
+        user: new Types.ObjectId(primaryOwnerId),
+        owners: [],
+        editors: [new Types.ObjectId(editorId)],
+      });
+      (Form.findByIdAndUpdate as jest.Mock).mockResolvedValue({});
+
+      await EditForm(mockReq as CustomRequest, mockRes as Response);
+
+      expect(mockStatus).toHaveBeenCalledWith(200);
+      const [, update] = (Form.findByIdAndUpdate as jest.Mock).mock.calls[0];
+      expect(update).toEqual({
+        $set: { type: "QUIZ", "setting.acceptResponses": false },
+      });
     });
   });
 

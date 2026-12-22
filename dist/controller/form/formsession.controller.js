@@ -52,7 +52,7 @@ const env_1 = require("../../utilities/env");
 class FormsessionService {
     static respondentLoginSchema = zod_1.z.object({
         formId: zod_1.z.string().min(1),
-        email: zod_1.z.string().email().optional(),
+        email: zod_1.z.email().optional(),
         rememberMe: zod_1.z.boolean().optional(),
         name: zod_1.z.string().optional(),
         password: zod_1.z.string().optional(),
@@ -60,7 +60,7 @@ class FormsessionService {
         existed: zod_1.z.string().optional(),
     });
     static sendEmailSchema = zod_1.z.object({
-        respondentEmail: zod_1.z.string().email(),
+        respondentEmail: zod_1.z.email(),
         removeCode: zod_1.z.string().min(1),
         formId: zod_1.z.string().optional(),
     });
@@ -155,9 +155,9 @@ class FormsessionService {
             if (isSessionActive) {
                 if (isAccessActive) {
                     try {
-                        const [removeCode] = await Promise.all([
-                            this.GenerateUniqueRemoveCode({ formsession: Formsession_model_1.default }),
-                        ]);
+                        const removeCode = await this.GenerateUniqueRemoveCode({
+                            formsession: Formsession_model_1.default,
+                        });
                         await Promise.all([
                             Formsession_model_1.default.updateOne({ session_id: existingSession.session_id }, { removeCode }),
                             this.SendRemovalEmail({
@@ -284,7 +284,27 @@ class FormsessionService {
                 (0, helper_1.SendResponse)(res, 403, undefined, "Form don't accept guest");
                 return;
             }
-            if (!isGuest && !existed) {
+            // Three ways in, each with its own proof:
+            //  existed === "1" – the user's own logged-in session (checked below)
+            //  isGuest         – a guest email, only on forms that allow guests
+            //  otherwise       – email and password
+            // Any other value of `existed` is refused: before, it skipped the
+            // password check and logged in as whatever email was sent.
+            if (existed !== undefined && existed !== "1") {
+                (0, helper_1.SendResponse)(res, 400);
+                return;
+            }
+            const isExistedLogin = existed === "1";
+            if (!isExistedLogin && !email) {
+                (0, helper_1.SendResponse)(res, 400);
+                return;
+            }
+            if (isExistedLogin &&
+                !req.cookies[process.env.REFRESH_TOKEN_COOKIE]) {
+                (0, helper_1.SendResponse)(res, 401);
+                return;
+            }
+            if (!isGuest && !isExistedLogin) {
                 if (!password) {
                     (0, helper_1.SendResponse)(res, 400);
                     return;
@@ -306,7 +326,6 @@ class FormsessionService {
             //  Generate tokens in parallel
             let session_id;
             let access_id;
-            let isExistedLogin = existed === "1";
             let existedUserRefreshToken = isExistedLogin &&
                 req.cookies[process.env.REFRESH_TOKEN_COOKIE];
             //Check if the registered login as guest

@@ -199,7 +199,7 @@ async function handleDetailQuery(
   //Fetch content procession
   const contentProjection =
     ty === GetFilterTypeEnum.solution
-      ? `${DetailContentSelection} answer score hasAnswer isValidated isBonusScore useChildScoreSum`
+      ? `${DetailContentSelection} answer score hasAnswer isValidated isBonusScore useChildScoreSum useSharedScore isStrictSharedScore`
       : DetailContentSelection;
 
   let validationSummary: FormValidationSummary | null = null;

@@ -211,7 +211,8 @@ class ResponseContentValidationService {
                 return 0;
             case Content_model_1.QuestionType.MultipleChoice:
             case Content_model_1.QuestionType.CheckBox:
-            case Content_model_1.QuestionType.Selection: {
+            case Content_model_1.QuestionType.Selection:
+            case Content_model_1.QuestionType.MultipleSelection: {
                 const normalizedUser = ResponseContentValidationService.normalizeChoiceAnswer(userAnswer);
                 const normalizedCorrect = ResponseContentValidationService.normalizeChoiceAnswer(correctAnswer);
                 if (!normalizedUser || !normalizedCorrect)

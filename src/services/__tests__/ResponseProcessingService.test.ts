@@ -367,6 +367,15 @@ describe("ResponseProcessingService", () => {
   describe("updateResponseScores", () => {
     const responseId = new Types.ObjectId().toString();
 
+    // The form's questions, used to count conditional children correctly
+    beforeEach(() => {
+      (Content.find as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+    });
+
     test("should throw error for empty or invalid scores array", async () => {
       await expect(
         ResponseProcessingService.updateResponseScores({
@@ -409,6 +418,7 @@ describe("ResponseProcessingService", () => {
         totalScore: 5,
         completionStatus: ResponseCompletionStatus.submitted,
         save: mockSave,
+        markModified: jest.fn(),
       };
 
       (FormResponse.findById as jest.Mock).mockReturnValue({
@@ -502,6 +512,15 @@ describe("ResponseProcessingService", () => {
   /* -------------------------------------------------------------------------- */
   describe("recalculateResponseTotalScore", () => {
     const responseId = new Types.ObjectId().toString();
+
+    // The form's questions, used to count conditional children correctly
+    beforeEach(() => {
+      (Content.find as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+    });
 
     test("should throw error if response is not found", async () => {
       (FormResponse.findById as jest.Mock).mockReturnValue({

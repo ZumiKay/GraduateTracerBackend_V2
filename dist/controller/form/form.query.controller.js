@@ -172,7 +172,7 @@ async function handleDetailQuery(res, ty, q, p, user) {
         return res.status(403).json((0, helper_1.ReturnCode)(403, "Access denied"));
     //Fetch content procession
     const contentProjection = ty === GetFilterTypeEnum.solution
-        ? `${Content_model_1.DetailContentSelection} answer score hasAnswer isValidated isBonusScore useChildScoreSum`
+        ? `${Content_model_1.DetailContentSelection} answer score hasAnswer isValidated isBonusScore useChildScoreSum useSharedScore isStrictSharedScore`
         : Content_model_1.DetailContentSelection;
     let validationSummary = null;
     let resultContent = (await Content_model_1.default.find({

@@ -44,6 +44,15 @@ class SessionCache {
         this.cache.delete(sessionId);
     }
     /**
+     * Invalidate every cached session of one user (after a password change)
+     */
+    invalidateUser(userId) {
+        for (const [sessionId, cached] of this.cache) {
+            if (cached.userId === userId)
+                this.cache.delete(sessionId);
+        }
+    }
+    /**
      * Clear all cached sessions
      */
     clear() {

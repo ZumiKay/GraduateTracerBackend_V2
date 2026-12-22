@@ -44,18 +44,22 @@ const bcrypt_1 = __importDefault(require("bcrypt"));
 const Usersession_model_1 = __importDefault(require("../../../model/Usersession.model"));
 const email_1 = __importDefault(require("../../../utilities/email"));
 const sessionCache_1 = __importDefault(require("../../../utilities/sessionCache"));
+const verificationCode_1 = require("../../../utilities/verificationCode");
 // Mocked modules
 jest.mock("../../../database", () => jest.fn());
 jest.mock("../../../model/User.model");
 jest.mock("../../../model/Usersession.model");
 jest.mock("bcrypt");
 jest.mock("../../../utilities/email");
+jest.mock("../../../utilities/verificationCode");
 jest.mock("../../../middleware/Traffic.middleware", () => ({
     __esModule: true,
     default: {
         LoginRateLimit: (req, res, next) => next(),
         ApiRateLimit: (req, res, next) => next(),
         PasswordResetRateLimit: (req, res, next) => next(),
+        RespondentLoginRateLimit: (req, res, next) => next(),
+        ResponseCopyRateLimit: (req, res, next) => next(),
         Ratelimit: (req, res, next) => next(),
     },
 }));
@@ -74,7 +78,11 @@ describe("Authentications Route", () => {
                 password: "pass@11223345",
                 role: User_model_1.ROLE.USER,
             };
-            User_model_1.default.findOne.mockResolvedValue(null);
+            User_model_1.default.findOne.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue(null),
+                }),
+            });
             User_model_1.default.create.mockResolvedValue(sampleRegisterUserdata);
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .post(process.env.API_BASEURL + "/registeruser")
@@ -106,7 +114,11 @@ describe("Authentications Route", () => {
                 password: "pass@11223345",
                 role: User_model_1.ROLE.USER,
             };
-            User_model_1.default.findOne.mockResolvedValue(sampleRegisterUserdata);
+            User_model_1.default.findOne.mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockResolvedValue(sampleRegisterUserdata),
+                }),
+            });
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .post(process.env.API_BASEURL + "/registeruser")
                 .send(sampleRegisterUserdata)
@@ -143,6 +155,8 @@ describe("Authentications Route", () => {
             expect(superTest.status).toBe(200);
             expect(superTest.header?.["set-cookie"]).toBeDefined();
             expect(superTest.body.data).toBeDefined();
+            expect(superTest.body.data.password).toBeUndefined();
+            expect(superTest.body.data.email).toBe(sampleUser.email);
         });
         test("404 status when user does not exist", async () => {
             User_model_1.default.findOne.mockReturnValue({
@@ -238,12 +252,16 @@ describe("Authentications Route", () => {
             expect(superTest.body.data.user.email).toBe("cached@example.com");
             expect(Usersession_model_1.default.findOne).not.toHaveBeenCalled();
         });
-        test("401 status when refresh token cookie is missing", async () => {
+        test("200 with isAuthenticated: false when refresh token cookie is missing", async () => {
             const superTest = await (0, supertest_1.default)(app_1.default).get(process.env.API_BASEURL + "/checksession");
-            expect(superTest.status).toBe(401);
-            expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(401, "No session found"));
+            // Not being logged in is a normal answer, not an error the browser logs
+            expect(superTest.status).toBe(200);
+            expect(superTest.body).toStrictEqual({
+                ...(0, helper_1.ReturnCode)(200, "No session found"),
+                data: { user: null, isAuthenticated: false },
+            });
         });
-        test("401 status when session is expired or not found in database", async () => {
+        test("200 with isAuthenticated: false when session is expired or not found in database", async () => {
             const refreshToken = "expired_refresh_token";
             Usersession_model_1.default.findOne.mockReturnValue({
                 populate: jest.fn().mockReturnValue({
@@ -260,8 +278,13 @@ describe("Authentications Route", () => {
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .get(process.env.API_BASEURL + "/checksession")
                 .set("Cookie", [`${process.env.REFRESH_TOKEN_COOKIE}=${refreshToken}`]);
-            expect(superTest.status).toBe(401);
-            expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(401, "Session expired"));
+            expect(superTest.status).toBe(200);
+            expect(superTest.body).toStrictEqual({
+                ...(0, helper_1.ReturnCode)(200, "Session expired"),
+                data: { user: null, isAuthenticated: false },
+            });
+            // The stale cookies are still cleared
+            expect(String(superTest.headers["set-cookie"])).toContain(`${process.env.REFRESH_TOKEN_COOKIE}=;`);
         });
     });
     describe("/logout", () => {
@@ -350,9 +373,14 @@ describe("Authentications Route", () => {
         });
     });
     describe("/forgotpassword", () => {
+        const mockUserLookup = (value) => User_model_1.default.findOne.mockReturnValue({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue(value),
+            }),
+        });
         test("200 status for ty: 'vfy' when verification code is sent via email", async () => {
-            User_model_1.default.findOne.mockResolvedValue(null);
-            User_model_1.default.findOneAndUpdate.mockResolvedValue({});
+            mockUserLookup({ _id: "user_123" });
+            verificationCode_1.issueVerificationCode.mockResolvedValue("123456");
             email_1.default.mockResolvedValue({
                 success: true,
                 message: "Email sent successfully",
@@ -362,77 +390,98 @@ describe("Authentications Route", () => {
                 .send({
                 ty: "vfy",
                 email: "test@example.com",
-                html: "Your reset code is: $code$",
+                // Client HTML is ignored: the server builds the email
+                html: "<a href='https://evil.example'>Click</a> $code$",
             });
             expect(superTest.status).toBe(200);
             expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(200));
-            expect(email_1.default).toHaveBeenCalledWith("test@example.com", "Reset Password", expect.stringMatching(/Your reset code is: \d{6}/));
+            expect(verificationCode_1.issueVerificationCode).toHaveBeenCalledWith("user_123", "password-reset");
+            expect(email_1.default).toHaveBeenCalledWith("test@example.com", "Reset Password", expect.stringContaining("123456"));
+            expect(email_1.default.mock.calls[0][2]).not.toContain("evil.example");
+        });
+        test("200 status for ty: 'vfy' without sending email when the account doesn't exist", async () => {
+            mockUserLookup(null);
+            const superTest = await (0, supertest_1.default)(app_1.default)
+                .put(process.env.API_BASEURL + "/forgotpassword")
+                .send({ ty: "vfy", email: "nobody@example.com" });
+            // Same answer as for a real account, so accounts can't be discovered
+            expect(superTest.status).toBe(200);
+            expect(email_1.default).not.toHaveBeenCalled();
+            expect(verificationCode_1.issueVerificationCode).not.toHaveBeenCalled();
         });
         test("500 status for ty: 'vfy' when email sending fails", async () => {
-            User_model_1.default.findOne.mockResolvedValue(null);
-            User_model_1.default.findOneAndUpdate.mockResolvedValue({});
+            mockUserLookup({ _id: "user_123" });
+            verificationCode_1.issueVerificationCode.mockResolvedValue("123456");
             email_1.default.mockResolvedValue({
                 success: false,
                 message: "SMTP error",
             });
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .put(process.env.API_BASEURL + "/forgotpassword")
-                .send({
-                ty: "vfy",
-                email: "test@example.com",
-                html: "Your reset code is: $code$",
-            });
+                .send({ ty: "vfy", email: "test@example.com" });
             expect(superTest.status).toBe(500);
             expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(500, "Fail to send email"));
         });
         test("400 status for ty: 'vfy' when email is missing", async () => {
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .put(process.env.API_BASEURL + "/forgotpassword")
-                .send({
-                ty: "vfy",
-                html: "Your reset code is: $code$",
-            });
+                .send({ ty: "vfy" });
             expect(superTest.status).toBe(400);
             expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(400));
         });
-        test("200 status for ty: 'confirm' when code is valid", async () => {
-            User_model_1.default.findOneAndUpdate.mockResolvedValue({
-                _id: "user_123",
-                email: "test@example.com",
-            });
+        test("400 status when email is not a plain string (query operator)", async () => {
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .put(process.env.API_BASEURL + "/forgotpassword")
-                .send({
-                ty: "confirm",
-                code: "123456",
-            });
+                .send({ ty: "confirm", email: { $ne: null }, code: "123456" });
+            expect(superTest.status).toBe(400);
+            expect(verificationCode_1.checkVerificationCode).not.toHaveBeenCalled();
+        });
+        test("200 status for ty: 'confirm' when code is valid", async () => {
+            verificationCode_1.checkVerificationCode.mockResolvedValue({ userId: "user_123" });
+            const superTest = await (0, supertest_1.default)(app_1.default)
+                .put(process.env.API_BASEURL + "/forgotpassword")
+                .send({ ty: "confirm", email: "test@example.com", code: "123456" });
             expect(superTest.status).toBe(200);
             expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(200));
-            expect(User_model_1.default.findOneAndUpdate).toHaveBeenCalledWith({ code: "123456" }, { code: null });
+            expect(verificationCode_1.checkVerificationCode).toHaveBeenCalledWith({ email: "test@example.com" }, "password-reset", "123456");
         });
         test("404 status for ty: 'confirm' when code is invalid", async () => {
-            User_model_1.default.findOneAndUpdate.mockResolvedValue(null);
+            verificationCode_1.checkVerificationCode.mockResolvedValue(null);
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .put(process.env.API_BASEURL + "/forgotpassword")
-                .send({
-                ty: "confirm",
-                code: "invalid_code",
-            });
+                .send({ ty: "confirm", email: "test@example.com", code: "000000" });
             expect(superTest.status).toBe(404);
-            expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(404, "Invalid Code"));
+            expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(404, "Invalid or expired code"));
         });
-        test("200 status for ty: 'change' when password is provided", async () => {
+        test("200 status for ty: 'change' with a valid code: sets password and ends sessions", async () => {
+            verificationCode_1.checkVerificationCode.mockResolvedValue({ userId: "user_123" });
             User_model_1.default.updateOne.mockResolvedValue({ modifiedCount: 1 });
+            Usersession_model_1.default.deleteMany.mockResolvedValue({});
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .put(process.env.API_BASEURL + "/forgotpassword")
                 .send({
                 ty: "change",
                 email: "test@example.com",
+                code: "123456",
                 password: "NewPassword@123",
             });
             expect(superTest.status).toBe(200);
             expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(200));
-            expect(User_model_1.default.updateOne).toHaveBeenCalledWith({ email: "test@example.com" }, { password: expect.any(String) });
+            expect(User_model_1.default.updateOne).toHaveBeenCalledWith({ _id: "user_123" }, { password: expect.any(String) });
+            expect(verificationCode_1.clearVerificationCode).toHaveBeenCalledWith("user_123");
+            expect(Usersession_model_1.default.deleteMany).toHaveBeenCalledWith({ user: "user_123" });
+        });
+        test("404 status for ty: 'change' without a valid code: password is not changed", async () => {
+            verificationCode_1.checkVerificationCode.mockResolvedValue(null);
+            const superTest = await (0, supertest_1.default)(app_1.default)
+                .put(process.env.API_BASEURL + "/forgotpassword")
+                .send({
+                ty: "change",
+                email: "victim@example.com",
+                password: "NewPassword@123",
+            });
+            expect(superTest.status).toBe(404);
+            expect(User_model_1.default.updateOne).not.toHaveBeenCalled();
         });
         test("400 status for ty: 'change' when password is missing", async () => {
             const superTest = await (0, supertest_1.default)(app_1.default)
@@ -440,15 +489,17 @@ describe("Authentications Route", () => {
                 .send({
                 ty: "change",
                 email: "test@example.com",
+                code: "123456",
             });
             expect(superTest.status).toBe(400);
-            expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(400));
+            expect(User_model_1.default.updateOne).not.toHaveBeenCalled();
         });
         test("400 status when invalid request type is provided", async () => {
             const superTest = await (0, supertest_1.default)(app_1.default)
                 .put(process.env.API_BASEURL + "/forgotpassword")
                 .send({
                 ty: "invalid_ty",
+                email: "test@example.com",
             });
             expect(superTest.status).toBe(400);
             expect(superTest.body).toStrictEqual((0, helper_1.ReturnCode)(400, "Invalid request type"));

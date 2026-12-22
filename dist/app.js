@@ -13,7 +13,6 @@ const dotenv_1 = __importDefault(require("dotenv"));
 const user_route_1 = __importDefault(require("./router/user.route"));
 const response_route_1 = __importDefault(require("./router/response.route"));
 const notification_route_1 = __importDefault(require("./router/notification.route"));
-const export_route_1 = __importDefault(require("./router/export.route"));
 const cookie_parser_1 = __importDefault(require("cookie-parser"));
 const express_rate_limit_1 = require("express-rate-limit");
 const env_1 = require("./utilities/env");
@@ -111,7 +110,6 @@ app.use((0, morgan_1.default)("dev"));
 app.use("/v0/api", user_route_1.default);
 app.use("/v0/api/response", response_route_1.default);
 app.use("/v0/api/notifications", notification_route_1.default);
-app.use("/v0/api/exports", export_route_1.default);
 app.get("/health", (req, res) => {
     res.status(200).json({
         status: "ok",

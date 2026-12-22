@@ -149,6 +149,12 @@ const ContentSchema = new mongoose_1.Schema({
     useChildScoreSum: {
         type: Boolean,
     },
+    useSharedScore: {
+        type: Boolean,
+    },
+    isStrictSharedScore: {
+        type: Boolean,
+    },
 }, { timestamps: true });
 //Pre-save middleware to update form total score
 ContentSchema.pre("save", async function (next) {

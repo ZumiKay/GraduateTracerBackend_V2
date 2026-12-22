@@ -66,6 +66,8 @@ class QuestionService {
                 version: (0, formHelpers_1.getPageVersion)(currentForm, page),
             };
         }
+        // Step 3.1: Shared score: children are always worth the parent's score
+        data = this.applySharedScoreToChildren(data, existingContent);
         // Step 4: Generate IDs for new questions
         const { questionIdMap, newIds } = this.generateNewQuestionIds(data);
         // Step 5: Validate child question scores
@@ -275,6 +277,60 @@ class QuestionService {
             }
         });
         return { questionIdMap, newIds };
+    }
+    /**
+     * Questions with a shared score: each child gets the parent's score, and
+     * distributed score is switched off (children can't both equal and add up
+     * to the parent's score). Flags missing from `data` (the Question tab sends
+     * no score fields) are read from the saved copy.
+     */
+    static applySharedScoreToChildren(data, existingContent) {
+        const existingById = new Map();
+        for (const item of existingContent) {
+            if (item._id)
+                existingById.set(item._id.toString(), item);
+        }
+        const merged = (item) => {
+            const saved = item._id ? existingById.get(item._id.toString()) : undefined;
+            return {
+                useSharedScore: item.useSharedScore ?? saved?.useSharedScore,
+                isBonusScore: item.isBonusScore ?? saved?.isBonusScore,
+                score: item.score ?? saved?.score,
+            };
+        };
+        if (!data.some((item) => merged(item).useSharedScore))
+            return data;
+        const findParent = (child) => {
+            const ref = child.parentcontent;
+            if (!ref)
+                return undefined;
+            if (ref.qId) {
+                const byId = data.find((q) => q._id?.toString() === ref.qId.toString());
+                if (byId)
+                    return byId;
+                return existingById.get(ref.qId.toString());
+            }
+            return ref.qIdx !== undefined
+                ? data.find((q) => q.qIdx === ref.qIdx)
+                : undefined;
+        };
+        return data.map((item) => {
+            let next = item;
+            const own = merged(item);
+            if (own.useSharedScore && !own.isBonusScore && item.useChildScoreSum) {
+                next = { ...next, useChildScoreSum: false };
+            }
+            const parent = findParent(item);
+            if (parent) {
+                const parentFlags = merged(parent);
+                if (parentFlags.useSharedScore &&
+                    !parentFlags.isBonusScore &&
+                    next.score !== (parentFlags.score ?? 0)) {
+                    next = { ...next, score: parentFlags.score ?? 0 };
+                }
+            }
+            return next;
+        });
     }
     static validateChildQuestionScores(data, existingContent) {
         const combinedByKey = new Map();

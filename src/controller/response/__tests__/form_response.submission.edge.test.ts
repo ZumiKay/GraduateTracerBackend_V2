@@ -247,6 +247,14 @@ describe("Form Response Submission & Scoring Edge Tests", () => {
         completionStatus: "completed",
       });
 
+      (Formsession.findOne as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({
+            respondentEmail: "jane@example.com",
+            respondentName: "Jane Doe",
+          }),
+        }),
+      });
       (Formsession.deleteOne as jest.Mock).mockResolvedValue({ acknowledged: true });
       (NotificationController.NotifyNewResponse as jest.Mock).mockResolvedValue([]);
 
@@ -264,6 +272,97 @@ describe("Form Response Submission & Scoring Edge Tests", () => {
         validResponseId,
         expect.objectContaining({ name: "Jane Doe", email: "jane@example.com" }),
       );
+    });
+
+    test("records the email from the respondent's session, not the one in the body", async () => {
+      mockReq = {
+        params: { formId: validFormId },
+        body: {
+          responseSet: [{ question: validQuestionId, response: "Answer A" }],
+          respondentName: "Someone",
+          respondentEmail: "victim@example.com",
+        },
+        formsession: { sub: "session-abc-123" },
+      };
+
+      (Form.findById as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({
+            _id: validFormId,
+            type: "normal",
+            title: "Tracer Survey",
+            setting: { acceptResponses: true, email: true },
+          }),
+        }),
+      });
+      (Formsession.findOne as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({
+            respondentEmail: "real@example.com",
+            respondentName: "Real Person",
+          }),
+        }),
+      });
+      (
+        RespondentTrackingService.createSubmissionWithTracking as jest.Mock
+      ).mockImplementation((data) => data);
+      (
+        RespondentTrackingService.checkRespondentExists as jest.Mock
+      ).mockResolvedValue({ hasResponded: false });
+      (
+        ResponseProcessingService.processNormalFormSubmission as jest.Mock
+      ).mockResolvedValue({ responseId: validResponseId });
+      (NotificationController.NotifyNewResponse as jest.Mock).mockResolvedValue([]);
+
+      await FormResponseSubmissionController.SubmitFormResponse(
+        mockReq as CustomRequest,
+        mockRes as Response,
+      );
+
+      expect(mockStatus).toHaveBeenCalledWith(200);
+      expect(
+        RespondentTrackingService.createSubmissionWithTracking,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          respondentEmail: "real@example.com",
+          respondentName: "Real Person",
+        }),
+        mockReq,
+      );
+      expect(NotificationController.NotifyNewResponse).toHaveBeenCalledWith(
+        validFormId,
+        validResponseId,
+        expect.objectContaining({ email: "real@example.com" }),
+      );
+    });
+
+    test("returns 401 for a form that requires email when there is no session", async () => {
+      mockReq = {
+        params: { formId: validFormId },
+        body: {
+          responseSet: [{ question: validQuestionId, response: "Answer A" }],
+          respondentEmail: "victim@example.com",
+        },
+      };
+
+      (Form.findById as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({
+            _id: validFormId,
+            type: "quiz",
+            title: "Quiz",
+            setting: { acceptResponses: true, email: true },
+          }),
+        }),
+      });
+
+      await FormResponseSubmissionController.SubmitFormResponse(
+        mockReq as CustomRequest,
+        mockRes as Response,
+      );
+
+      expect(mockStatus).toHaveBeenCalledWith(401);
+      expect(ResponseProcessingService.processFormSubmission).not.toHaveBeenCalled();
     });
   });
 

@@ -24,8 +24,47 @@ export {
 export { GetFilledForm, GetFormDetails } from "./form.response.controller";
 export { GetFilterForm } from "./form.query.controller";
 
+/**
+ * Fields a client may set when creating or editing a form. Everything else
+ * (user, owners, editors, pending invites and transfers, scores, content) is
+ * managed by the server; copying the request body would let an editor make
+ * themselves the owner.
+ */
+const CLIENT_FORM_FIELDS = ["title", "type", "submittype", "requiredemail"] as const;
+const CLIENT_SETTING_KEYS = new Set([
+  "qcolor",
+  "bg",
+  "navbar",
+  "text",
+  "submitonce",
+  "email",
+  "returnscore",
+  "autosave",
+  "acceptResponses",
+  "acceptGuest",
+]);
+
+const pickFormFields = (data: unknown): Record<string, unknown> => {
+  const source = (data ?? {}) as Record<string, unknown>;
+  const picked: Record<string, unknown> = {};
+  for (const key of CLIENT_FORM_FIELDS) {
+    if (source[key] !== undefined) picked[key] = source[key];
+  }
+  return picked;
+};
+
+const pickSettings = (setting: unknown): Record<string, unknown> => {
+  if (!setting || typeof setting !== "object" || Array.isArray(setting)) return {};
+  const picked: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(setting)) {
+    if (CLIENT_SETTING_KEYS.has(key)) picked[key] = value;
+  }
+  return picked;
+};
+
 export async function CreateForm(req: CustomRequest, res: Response) {
-  const formdata = req.body as FormType;
+  const formdata = pickFormFields(req.body);
+  const setting = pickSettings((req.body as FormType | undefined)?.setting);
   const user = req.user;
 
   if (!user) return res.status(401).json(ReturnCode(401, "Unauthorized"));
@@ -33,11 +72,12 @@ export async function CreateForm(req: CustomRequest, res: Response) {
   try {
     const createdForm = await Form.create({
       ...formdata,
+      ...(Object.keys(setting).length > 0 && { setting }),
       user: new Types.ObjectId(user.sub),
     });
     return res.status(201).json({
       ...ReturnCode(201, "Form Created"),
-      data: { ...formdata, _id: createdForm._id },
+      data: { ...formdata, setting: createdForm.setting, _id: createdForm._id },
     });
   } catch (error: any) {
     console.error("Create Form Error:", error);
@@ -46,7 +86,8 @@ export async function CreateForm(req: CustomRequest, res: Response) {
 }
 
 export async function EditForm(req: CustomRequest, res: Response) {
-  const { _id, setting, ...updateData } = req.body.data as FormType;
+  const { _id, setting, ...rest } = (req.body?.data ?? {}) as FormType;
+  const updateData = pickFormFields(rest);
   const user = req.user;
 
   if (!user) return res.status(401).json(ReturnCode(401, "Unauthorized"));
@@ -61,11 +102,9 @@ export async function EditForm(req: CustomRequest, res: Response) {
     if (!hasFormAccess(form, new Types.ObjectId(user.sub)))
       return res.status(403).json(ReturnCode(403, "Access denied"));
 
-    const updateQuery: any = { ...updateData };
-    if (setting) {
-      Object.keys(setting).forEach((key) => {
-        updateQuery[`setting.${key}`] = setting[key as never];
-      });
+    const updateQuery: Record<string, unknown> = { ...updateData };
+    for (const [key, value] of Object.entries(pickSettings(setting))) {
+      updateQuery[`setting.${key}`] = value;
     }
 
     await Form.findByIdAndUpdate(_id, { $set: updateQuery }, { new: true });

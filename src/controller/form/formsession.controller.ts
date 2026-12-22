@@ -20,7 +20,10 @@ import User from "../../model/User.model";
 import { compareSync } from "bcrypt";
 import Usersession from "../../model/Usersession.model";
 import FormResponse from "../../model/Response.model";
-import { getCookieOptions, getClearCookieOptions } from "../../utilities/cookieHelper";
+import {
+  getCookieOptions,
+  getClearCookieOptions,
+} from "../../utilities/cookieHelper";
 import { getSecret } from "../../utilities/env";
 
 interface RespodentLoginProps {
@@ -37,7 +40,7 @@ interface RespodentLoginProps {
 export default class FormsessionService {
   private static readonly respondentLoginSchema = z.object({
     formId: z.string().min(1),
-    email: z.string().email().optional(),
+    email: z.email().optional(),
     rememberMe: z.boolean().optional(),
     name: z.string().optional(),
     password: z.string().optional(),
@@ -46,7 +49,7 @@ export default class FormsessionService {
   });
 
   private static readonly sendEmailSchema = z.object({
-    respondentEmail: z.string().email(),
+    respondentEmail: z.email(),
     removeCode: z.string().min(1),
     formId: z.string().optional(),
   });
@@ -205,9 +208,9 @@ export default class FormsessionService {
       if (isSessionActive) {
         if (isAccessActive) {
           try {
-            const [removeCode] = await Promise.all([
-              this.GenerateUniqueRemoveCode({ formsession: Formsession }),
-            ]);
+            const removeCode = await this.GenerateUniqueRemoveCode({
+              formsession: Formsession,
+            });
 
             await Promise.all([
               Formsession.updateOne(
@@ -383,7 +386,32 @@ export default class FormsessionService {
         return;
       }
 
-      if (!isGuest && !existed) {
+      // Three ways in, each with its own proof:
+      //  existed === "1" – the user's own logged-in session (checked below)
+      //  isGuest         – a guest email, only on forms that allow guests
+      //  otherwise       – email and password
+      // Any other value of `existed` is refused: before, it skipped the
+      // password check and logged in as whatever email was sent.
+      if (existed !== undefined && existed !== "1") {
+        SendResponse(res, 400);
+        return;
+      }
+      const isExistedLogin = existed === "1";
+
+      if (!isExistedLogin && !email) {
+        SendResponse(res, 400);
+        return;
+      }
+
+      if (
+        isExistedLogin &&
+        !req.cookies[process.env.REFRESH_TOKEN_COOKIE as string]
+      ) {
+        SendResponse(res, 401);
+        return;
+      }
+
+      if (!isGuest && !isExistedLogin) {
         if (!password) {
           SendResponse(res, 400);
           return;
@@ -410,7 +438,6 @@ export default class FormsessionService {
       let session_id: string;
       let access_id: string;
 
-      let isExistedLogin = existed === "1";
       let existedUserRefreshToken: UserToken | string | undefined =
         isExistedLogin &&
         req.cookies[process.env.REFRESH_TOKEN_COOKIE as string];
@@ -763,7 +790,10 @@ export default class FormsessionService {
         //Clear invalid session
         const clearOpts = getClearCookieOptions({ sameSite: "strict" });
         res.clearCookie(process.env.RESPONDENT_COOKIE as string, clearOpts);
-        res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE as string, clearOpts);
+        res.clearCookie(
+          process.env.ACCESS_RESPONDENT_COOKIE as string,
+          clearOpts,
+        );
         await Formsession.deleteOne({ session_id: respondentCookie });
         return res.status(401).json(ReturnCode(401, "Session expired"));
       }

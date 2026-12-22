@@ -124,8 +124,11 @@ class FormResponseUtilityController {
     };
     SendResponseCardEmail = async (req, res) => {
         try {
-            const { responseId, recipientEmail, includeAnswerKey = true } = req.body;
-            if (!responseId || !recipientEmail) {
+            const { responseId, recipientEmail } = req.body ?? {};
+            const includeAnswerKey = req.body?.includeAnswerKey !== false;
+            if (typeof responseId !== "string" ||
+                !mongoose_1.Types.ObjectId.isValid(responseId) ||
+                typeof recipientEmail !== "string") {
                 return res
                     .status(400)
                     .json((0, helper_1.ReturnCode)(400, "Response ID and recipient email are required"));
@@ -136,7 +139,11 @@ class FormResponseUtilityController {
                 path: "responseset.question",
             })
                 .lean();
-            if (!response) {
+            // This endpoint needs no login, so it only ever sends a response to the
+            // person who submitted it: the email stored on the response. A request
+            // naming any other address is treated as not found.
+            if (!response?.respondentEmail ||
+                response.respondentEmail.toLowerCase() !== recipientEmail.trim().toLowerCase()) {
                 return res.status(404).json((0, helper_1.ReturnCode)(404, "Response not found"));
             }
             const form = response.formId;
@@ -202,17 +209,23 @@ class FormResponseUtilityController {
                         ? question.answer?.answer
                         : null,
                     userResponse: responseItem.response,
-                    score: questionScore,
-                    maxScore: questionMaxScore,
+                    score: responseItem.splitScore ?? questionScore,
+                    maxScore: responseItem.splitMaxScore ?? questionMaxScore,
                     isCorrect,
                     choices,
                 });
+            }
+            // Adding up every answer would count conditional children on top of their
+            // parent, so use the totals saved with the response
+            if (isQuizForm) {
+                totalScore = response.totalScore ?? totalScore;
+                maxScore = response.maxScore || form.totalscore || maxScore;
             }
             const scorePercentage = maxScore > 0 ? (totalScore / maxScore) * 100 : 0;
             // Only count questions that have a score (maxScore > 0) for totalQuestions
             const scorableQuestionsCount = questions.filter((q) => q.maxScore > 0).length;
             const emailData = {
-                to: recipientEmail,
+                to: response.respondentEmail,
                 formTitle: form.title || "Untitled Form",
                 formDescription: form.description
                     ? (0, helper_1.contentTitleToString)(form.description)
@@ -238,7 +251,7 @@ class FormResponseUtilityController {
                 return res.status(200).json({
                     ...(0, helper_1.ReturnCode)(200, "Response card email sent successfully"),
                     data: {
-                        sentTo: recipientEmail,
+                        sentTo: response.respondentEmail,
                         totalScore,
                         maxScore,
                         scorePercentage: scorePercentage.toFixed(1),

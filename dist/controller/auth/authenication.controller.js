@@ -10,18 +10,16 @@ const Usersession_model_1 = __importDefault(require("../../model/Usersession.mod
 const email_1 = __importDefault(require("../../utilities/email"));
 const sessionCache_1 = __importDefault(require("../../utilities/sessionCache"));
 const cookieHelper_1 = require("../../utilities/cookieHelper");
+const verificationCode_1 = require("../../utilities/verificationCode");
+const VerificationCodeEmail_1 = require("../../utilities/EmailTemplate/VerificationCodeEmail");
 class AuthenticationController {
     Login = async (req, res) => {
         const { email, password, rememberMe } = req.body;
+        if (typeof email !== "string" || typeof password !== "string") {
+            return res.status(400).json((0, helper_1.ReturnCode)(400));
+        }
         try {
-            const user = await User_model_1.default.findOne({
-                $or: [
-                    {
-                        email,
-                    },
-                    { name: email },
-                ],
-            })
+            const user = await User_model_1.default.findOne({ email })
                 .select("email name password role")
                 .lean();
             if (!user || !bcrypt_1.default.compareSync(password, user.password)) {
@@ -43,10 +41,12 @@ class AuthenticationController {
             //Set Authentication Cookie
             this.setAccessTokenCookie(res, AccessToken);
             this.setRefreshTokenCookie(res, RefreshToken, sessionExpireAt);
+            // Never send the password hash to the client
+            const { password: _passwordHash, ...publicUser } = user;
             return res.status(200).json({
                 ...(0, helper_1.ReturnCode)(200),
                 data: {
-                    ...user,
+                    ...publicUser,
                     expiresAt: sessionExpireAt.toISOString(),
                 },
             });
@@ -73,74 +73,93 @@ class AuthenticationController {
             return res.status(500).json((0, helper_1.ReturnCode)(500));
         }
     };
+    /**
+     * Password reset in three steps, all tied to one email address:
+     *  vfy     – email a one-time code (built here, never from client HTML)
+     *  confirm – check the code
+     *  change  – check the code again and set the new password
+     * Every step after the first needs the code, so knowing an email address
+     * is not enough to change its password.
+     */
     ForgotPassword = async (req, res) => {
-        const { ty, email, code, password, html } = req.body;
+        const { ty, email, code, password } = req.body;
+        // Plain strings only: an object here could become a query operator
+        if (typeof email !== "string" || !email.trim()) {
+            return res.status(400).json((0, helper_1.ReturnCode)(400));
+        }
         try {
             switch (ty) {
                 case "vfy":
                     {
-                        if (!email)
-                            return res.status(400).json((0, helper_1.ReturnCode)(400));
-                        let generateCode = (0, helper_1.RandomNumber)(6);
-                        let isUnqiue = false;
-                        while (!isUnqiue) {
-                            const isCode = await User_model_1.default.findOne({ code: String(generateCode) });
-                            if (!isCode) {
-                                isUnqiue = true;
+                        const user = await User_model_1.default.findOne({ email }).select("_id").lean();
+                        if (user) {
+                            const newCode = await (0, verificationCode_1.issueVerificationCode)(user._id, "password-reset");
+                            const sendemail = await (0, email_1.default)(email, "Reset Password", (0, VerificationCodeEmail_1.VerificationCodeEmail)(newCode, "reset your password"));
+                            if (!sendemail.success) {
+                                return res
+                                    .status(500)
+                                    .json((0, helper_1.ReturnCode)(500, "Fail to send email"));
                             }
-                            generateCode = (0, helper_1.RandomNumber)(6);
-                        }
-                        await User_model_1.default.findOneAndUpdate({ email }, {
-                            code: generateCode,
-                        });
-                        //Send Code Email
-                        const sendemail = await (0, email_1.default)(email, "Reset Password", html.replace("$code$", generateCode.toString()));
-                        if (!sendemail.success) {
-                            return res
-                                .status(500)
-                                .json((0, helper_1.ReturnCode)(500, "Fail to send email"));
                         }
                     }
                     break;
                 case "confirm":
                     {
-                        const isValid = await User_model_1.default.findOneAndUpdate({ code }, { code: null });
-                        if (!isValid)
-                            return res.status(404).json((0, helper_1.ReturnCode)(404, "Invalid Code"));
+                        const verified = await (0, verificationCode_1.checkVerificationCode)({ email }, "password-reset", code);
+                        if (!verified)
+                            return res
+                                .status(404)
+                                .json((0, helper_1.ReturnCode)(404, "Invalid or expired code"));
                     }
                     break;
                 case "change":
                     {
-                        if (!password)
-                            return res.status(400).json((0, helper_1.ReturnCode)(400));
-                        const changePassword = (0, helper_1.hashedPassword)(password);
-                        await User_model_1.default.updateOne({ email }, { password: changePassword });
+                        if (typeof password !== "string" || !(0, helper_1.ValidatePassword)(password)) {
+                            return res.status(400).json((0, helper_1.ReturnCode)(400, "Invalid password"));
+                        }
+                        const verified = await (0, verificationCode_1.checkVerificationCode)({ email }, "password-reset", code);
+                        if (!verified)
+                            return res
+                                .status(404)
+                                .json((0, helper_1.ReturnCode)(404, "Invalid or expired code"));
+                        await User_model_1.default.updateOne({ _id: verified.userId }, { password: (0, helper_1.hashedPassword)(password) });
+                        await (0, verificationCode_1.clearVerificationCode)(verified.userId);
+                        // Sign the account out everywhere: whoever had the old password
+                        // must not keep a session
+                        await Usersession_model_1.default.deleteMany({ user: verified.userId });
+                        sessionCache_1.default.invalidateUser(verified.userId.toString());
                     }
                     break;
-                default:
-                    {
-                        return res.status(400).json((0, helper_1.ReturnCode)(400, "Invalid request type"));
-                    }
+                default: {
+                    return res.status(400).json((0, helper_1.ReturnCode)(400, "Invalid request type"));
+                }
             }
             return res.status(200).json((0, helper_1.ReturnCode)(200));
         }
         catch (error) {
+            console.log("Authentication Error: ", error);
             return res.status(500).json((0, helper_1.ReturnCode)(500));
         }
     };
     /**
      * Check session for valid user session
-     * Optimized for frequent calls with:
      * - In-memory caching (2-minute TTL)
      * - Lean queries for better performance
      * - Reduced field selection
      * - Early returns to minimize processing
      */
     CheckSession = async (req, res) => {
+        // "Not logged in" is a normal answer to "am I logged in?", not an error.
+        // Sending it as 200 keeps every logged-out page view from logging a
+        // failed request in the browser console.
+        const notAuthenticated = (message) => res.status(200).json({
+            ...(0, helper_1.ReturnCode)(200, message),
+            data: { user: null, isAuthenticated: false },
+        });
         try {
             const refreshToken = req?.cookies[process.env.REFRESH_TOKEN_COOKIE ?? ""];
             if (!refreshToken) {
-                return res.status(401).json((0, helper_1.ReturnCode)(401, "No session found"));
+                return notAuthenticated("No session found");
             }
             // Check cache first
             const cachedSession = sessionCache_1.default.get(refreshToken);
@@ -181,7 +200,7 @@ class AuthenticationController {
             if (!userSession?.user) {
                 this.clearAccessTokenCookie(res);
                 this.clearRefreshTokenCookie(res);
-                return res.status(401).json((0, helper_1.ReturnCode)(401, "Session expired"));
+                return notAuthenticated("Session expired");
             }
             const user = userSession.user;
             const expireAtStr = userSession.expireAt
@@ -210,6 +229,7 @@ class AuthenticationController {
             });
         }
         catch (error) {
+            console.log("User session: ", error);
             return res.status(500).json((0, helper_1.ReturnCode)(500, "Internal server error"));
         }
     };

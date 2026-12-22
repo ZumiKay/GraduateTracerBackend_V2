@@ -4,6 +4,8 @@ import Form, { FormType, returnscore, SummaryFormType, TypeForm } from "../model
 import { AddQuestionNumbering, ReturnCode } from "../utilities/helper";
 import SolutionValidationService from "./ResponseContentValidationService";
 import { projections } from "../utilities/formHelpers";
+import { ensureFormAccess } from "../utilities/formAccessGuard";
+import { CustomRequest } from "../types/customType";
 import {
   AUTO_SCORABLE_TYPES,
   DISPLAY_ONLY_TYPES,
@@ -20,6 +22,7 @@ import {
   ValidationResult,
 } from "../types/validation.types";
 import { GetFilterTypeEnum } from "../controller/form/form.query.controller";
+import { isSharedScoreParent } from "./ConditionalScoringService";
 
 export interface ValidationPropsType {
   questionId: string;
@@ -258,6 +261,9 @@ export class FormValidationService {
     const currentPage = Number(page || p) || 1;
 
     try {
+      // Questions and answer keys: only the form's creator, owners and editors
+      if (!(await ensureFormAccess(req as CustomRequest, res, formId))) return;
+
       let result: { validation: FormValidationSummary } | SummaryFormType | undefined;
 
       if (action === GetFilterTypeEnum.question) {
@@ -372,7 +378,10 @@ export class FormValidationService {
       //Add warning
 
       if (AUTO_SCORABLE_TYPES.has(content.type)) {
-        if (!content.score || !content.answer) {
+        // A shared-score parent may have no answer key on purpose: it only
+        // lets the respondent pick which follow-up question to answer
+        const isPickerQuestion = isSharedScoreParent(content);
+        if (!content.score || (!content.answer && !isPickerQuestion)) {
           warnings.push({
             ...errorItem,
             message: PredefinedErrorMessage({

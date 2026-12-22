@@ -64,6 +64,8 @@ const mockTrafficMiddleware = () => jest.mock("../../../middleware/Traffic.middl
         LoginRateLimit: (req, res, next) => next(),
         ApiRateLimit: (req, res, next) => next(),
         PasswordResetRateLimit: (req, res, next) => next(),
+        RespondentLoginRateLimit: (req, res, next) => next(),
+        ResponseCopyRateLimit: (req, res, next) => next(),
         Ratelimit: (req, res, next) => next(),
     },
 }));

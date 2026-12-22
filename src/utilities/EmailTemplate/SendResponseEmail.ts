@@ -89,7 +89,7 @@ export const generateResponseHTML = (
       }
 
       const score =
-        responseItem.score !== undefined ? responseItem.score : "Not scored";
+        responseItem.splitScore ?? responseItem.score ?? "Not scored";
 
       questionsHTML += `
           <div style="margin-bottom: 20px; padding: 15px; border: 1px solid #e0e0e0; border-radius: 8px;">

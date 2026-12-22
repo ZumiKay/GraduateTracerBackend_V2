@@ -42,10 +42,12 @@ const Form_model_1 = __importStar(require("../model/Form.model"));
 const helper_1 = require("../utilities/helper");
 const ResponseContentValidationService_1 = __importDefault(require("./ResponseContentValidationService"));
 const formHelpers_1 = require("../utilities/formHelpers");
+const formAccessGuard_1 = require("../utilities/formAccessGuard");
 const scoreHelper_1 = require("../utilities/scoreHelper");
 const mongoose_1 = require("mongoose");
 const validation_types_1 = require("../types/validation.types");
 const form_query_controller_1 = require("../controller/form/form.query.controller");
+const ConditionalScoringService_1 = require("./ConditionalScoringService");
 exports.formValidationErrorByContentTypes = {
     [Content_model_1.QuestionType.Text]: (content) => {
         const errors = [];
@@ -217,6 +219,9 @@ class FormValidationService {
             return res.status(400).json((0, helper_1.ReturnCode)(400));
         const currentPage = Number(page || p) || 1;
         try {
+            // Questions and answer keys: only the form's creator, owners and editors
+            if (!(await (0, formAccessGuard_1.ensureFormAccess)(req, res, formId)))
+                return;
             let result;
             if (action === form_query_controller_1.GetFilterTypeEnum.question) {
                 result = await FormValidationService.getFormOverviewDataById({
@@ -309,7 +314,10 @@ class FormValidationService {
             }
             //Add warning
             if (scoreHelper_1.AUTO_SCORABLE_TYPES.has(content.type)) {
-                if (!content.score || !content.answer) {
+                // A shared-score parent may have no answer key on purpose: it only
+                // lets the respondent pick which follow-up question to answer
+                const isPickerQuestion = (0, ConditionalScoringService_1.isSharedScoreParent)(content);
+                if (!content.score || (!content.answer && !isPickerQuestion)) {
                     warnings.push({
                         ...errorItem,
                         message: (0, validation_types_1.PredefinedErrorMessage)({

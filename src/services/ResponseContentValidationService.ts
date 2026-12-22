@@ -267,7 +267,8 @@ export class ResponseContentValidationService {
 
       case QuestionType.MultipleChoice:
       case QuestionType.CheckBox:
-      case QuestionType.Selection: {
+      case QuestionType.Selection:
+      case QuestionType.MultipleSelection: {
         const normalizedUser =
           ResponseContentValidationService.normalizeChoiceAnswer(userAnswer);
         const normalizedCorrect =
