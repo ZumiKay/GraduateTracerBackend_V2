@@ -16,6 +16,7 @@ import EmailService from "./EmailService";
 import User from "../model/User.model";
 import { RespondentTrackingService } from "./RespondentTrackingService";
 import { CustomRequest } from "../types/customType";
+import { prepareSubmission } from "./SubmissionPreparation";
 import {
   applySharedScores,
   applySplitScoreParents,
@@ -69,43 +70,15 @@ export class ResponseProcessingService {
       }
     }
 
-    //Check response format
-
+    //Check the answers against the questions the respondent could see
     const contents = await Content.find({ formId: formId }).lean();
-
-    contents.forEach((question) => {
-      const response = responseset.find(
-        (i) => i.question === question._id.toString(),
-      );
-
-      //Verify required question
-      if (question.require) {
-        if (
-          !response ||
-          SolutionValidationService.isAnswerisempty(
-            response.response as ResponseAnswerType,
-          )
-        )
-          throw new Error("Require");
-      }
-
-      if (!response) {
-        throw new Error("Question not found");
-      }
-      const toverify = SolutionValidationService.validateAnswerFormat(
-        question.type,
-        response.response as ResponseAnswerType,
-        question,
-      );
-
-      if (!toverify.isValid) throw new Error("Format");
-    });
+    const answers = prepareSubmission(contents, responseset);
 
     //Save response
 
-    await FormResponse.create({
+    const savedResponse = await FormResponse.create({
       formId: new Types.ObjectId(formId),
-      responseset,
+      responseset: answers,
       submittedAt: new Date(),
       completionStatus: ResponseCompletionStatus.completed,
       respondentFingerprint: responseData.respondentFingerprint,
@@ -123,6 +96,7 @@ export class ResponseProcessingService {
 
     return {
       message: "Form Submitted",
+      responseId: savedResponse._id.toString(),
     };
   }
 
@@ -156,55 +130,27 @@ export class ResponseProcessingService {
 
     //Score calculate process
 
-    let scoredResponses: ResponseSetType[] = [];
+    const allFormQuestions = await Content.find({ formId }).lean();
+    const answers = prepareSubmission(allFormQuestions, responseset);
+
+    // Without auto-scoring the answers are saved as they are, for the owner to score
+    let scoredResponses: ResponseSetType[] = answers;
     let totalScore = 0;
     let isAutoScored = false;
     let isNonScore = false;
     let hasUnansweredScoredQuestion = false;
 
     if (form.setting?.returnscore === returnscore.partial) {
-      const addscore = await this.addScore(responseset);
+      const addscore = await this.addScore(answers);
       isAutoScored = true;
       isNonScore = addscore.isNonScore || false;
       hasUnansweredScoredQuestion =
         addscore.hasUnansweredScoredQuestion || false;
       scoredResponses = addscore.response;
-    } else {
-      const contents = await Content.find({ formId: formId }).lean();
-
-      contents.forEach((question) => {
-        const response = responseset?.find((i) =>
-          question._id.equals(i.question as never),
-        );
-
-        //Verify required question
-        if (question.require) {
-          if (
-            !response ||
-            SolutionValidationService.isAnswerisempty(
-              response.response as ResponseAnswerType,
-            )
-          )
-            throw new Error("Require");
-        }
-
-        if (!response) {
-          throw new Error("Question not found");
-        }
-        const toverify = SolutionValidationService.validateAnswerFormat(
-          question.type,
-          response.response as ResponseAnswerType,
-          question,
-        );
-
-        if (!toverify.isValid) throw new Error("Format");
-      });
     }
 
     // Conditional questions: shared or split scores, and children counted
     // inside their parent rather than on top of it
-    const allFormQuestions =
-      scoredResponses.length > 0 ? await Content.find({ formId }).lean() : [];
     if (isAutoScored && scoredResponses.length > 0) {
       scoredResponses = applySharedScores(
         applySplitScoreParents(scoredResponses, allFormQuestions),
@@ -290,14 +236,19 @@ export class ResponseProcessingService {
       const emailService = new EmailService();
       const email = user ? user.email : respondentEmail;
       if (email) {
-        await emailService.sendResponseResults({
-          to: email,
-          formTitle: form.title,
-          totalScore,
-          maxScore: form.totalscore || 0,
-          responseId: savedResponse._id.toString(),
-          isAutoScored: true,
-        });
+        // The response is already saved, so a mail problem must not fail it
+        try {
+          await emailService.sendResponseResults({
+            to: email,
+            formTitle: form.title,
+            totalScore,
+            maxScore: form.totalscore || 0,
+            responseId: savedResponse._id.toString(),
+            isAutoScored: true,
+          });
+        } catch (error) {
+          console.error("Send response results error:", error);
+        }
       }
     }
 

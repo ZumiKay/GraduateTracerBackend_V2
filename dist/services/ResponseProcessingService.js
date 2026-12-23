@@ -45,6 +45,7 @@ const ResponseContentValidationService_1 = __importDefault(require("./ResponseCo
 const EmailService_1 = __importDefault(require("./EmailService"));
 const User_model_1 = __importDefault(require("../model/User.model"));
 const RespondentTrackingService_1 = require("./RespondentTrackingService");
+const SubmissionPreparation_1 = require("./SubmissionPreparation");
 const ConditionalScoringService_1 = require("./ConditionalScoringService");
 class ResponseProcessingService {
     static async processNormalFormSubmission(responseData) {
@@ -66,27 +67,13 @@ class ResponseProcessingService {
                 throw new Error("Form already submitted");
             }
         }
-        //Check response format
+        //Check the answers against the questions the respondent could see
         const contents = await Content_model_1.default.find({ formId: formId }).lean();
-        contents.forEach((question) => {
-            const response = responseset.find((i) => i.question === question._id.toString());
-            //Verify required question
-            if (question.require) {
-                if (!response ||
-                    ResponseContentValidationService_1.default.isAnswerisempty(response.response))
-                    throw new Error("Require");
-            }
-            if (!response) {
-                throw new Error("Question not found");
-            }
-            const toverify = ResponseContentValidationService_1.default.validateAnswerFormat(question.type, response.response, question);
-            if (!toverify.isValid)
-                throw new Error("Format");
-        });
+        const answers = (0, SubmissionPreparation_1.prepareSubmission)(contents, responseset);
         //Save response
-        await Response_model_1.default.create({
+        const savedResponse = await Response_model_1.default.create({
             formId: new mongoose_1.Types.ObjectId(formId),
-            responseset,
+            responseset: answers,
             submittedAt: new Date(),
             completionStatus: Response_model_1.ResponseCompletionStatus.completed,
             respondentFingerprint: responseData.respondentFingerprint,
@@ -103,6 +90,7 @@ class ResponseProcessingService {
         });
         return {
             message: "Form Submitted",
+            responseId: savedResponse._id.toString(),
         };
     }
     /** Process Quiz Type Form
@@ -125,40 +113,24 @@ class ResponseProcessingService {
             .lean()
             .select("_id email");
         //Score calculate process
-        let scoredResponses = [];
+        const allFormQuestions = await Content_model_1.default.find({ formId }).lean();
+        const answers = (0, SubmissionPreparation_1.prepareSubmission)(allFormQuestions, responseset);
+        // Without auto-scoring the answers are saved as they are, for the owner to score
+        let scoredResponses = answers;
         let totalScore = 0;
         let isAutoScored = false;
         let isNonScore = false;
         let hasUnansweredScoredQuestion = false;
         if (form.setting?.returnscore === Form_model_1.returnscore.partial) {
-            const addscore = await this.addScore(responseset);
+            const addscore = await this.addScore(answers);
             isAutoScored = true;
             isNonScore = addscore.isNonScore || false;
             hasUnansweredScoredQuestion =
                 addscore.hasUnansweredScoredQuestion || false;
             scoredResponses = addscore.response;
         }
-        else {
-            const contents = await Content_model_1.default.find({ formId: formId }).lean();
-            contents.forEach((question) => {
-                const response = responseset?.find((i) => question._id.equals(i.question));
-                //Verify required question
-                if (question.require) {
-                    if (!response ||
-                        ResponseContentValidationService_1.default.isAnswerisempty(response.response))
-                        throw new Error("Require");
-                }
-                if (!response) {
-                    throw new Error("Question not found");
-                }
-                const toverify = ResponseContentValidationService_1.default.validateAnswerFormat(question.type, response.response, question);
-                if (!toverify.isValid)
-                    throw new Error("Format");
-            });
-        }
         // Conditional questions: shared or split scores, and children counted
         // inside their parent rather than on top of it
-        const allFormQuestions = scoredResponses.length > 0 ? await Content_model_1.default.find({ formId }).lean() : [];
         if (isAutoScored && scoredResponses.length > 0) {
             scoredResponses = (0, ConditionalScoringService_1.applySharedScores)((0, ConditionalScoringService_1.applySplitScoreParents)(scoredResponses, allFormQuestions), allFormQuestions);
             (0, ConditionalScoringService_1.setSplitScores)(scoredResponses, allFormQuestions);
@@ -223,14 +195,20 @@ class ResponseProcessingService {
             const emailService = new EmailService_1.default();
             const email = user ? user.email : respondentEmail;
             if (email) {
-                await emailService.sendResponseResults({
-                    to: email,
-                    formTitle: form.title,
-                    totalScore,
-                    maxScore: form.totalscore || 0,
-                    responseId: savedResponse._id.toString(),
-                    isAutoScored: true,
-                });
+                // The response is already saved, so a mail problem must not fail it
+                try {
+                    await emailService.sendResponseResults({
+                        to: email,
+                        formTitle: form.title,
+                        totalScore,
+                        maxScore: form.totalscore || 0,
+                        responseId: savedResponse._id.toString(),
+                        isAutoScored: true,
+                    });
+                }
+                catch (error) {
+                    console.error("Send response results error:", error);
+                }
             }
         }
         const isHavePartialScore = scoredResponses.some((i) => i.scoringMethod === Response_model_1.ScoringMethod.MANUAL);

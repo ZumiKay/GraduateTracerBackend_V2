@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setSplitScores = exports.calculateResponseTotal = exports.applySplitScoreParents = exports.mirrorSharedScoreEdits = exports.applySharedScores = exports.isSharedScoreParent = exports.questionIdOf = void 0;
+exports.setSplitScores = exports.calculateResponseTotal = exports.applySplitScoreParents = exports.mirrorSharedScoreEdits = exports.applySharedScores = exports.wasChildShown = exports.isSharedScoreParent = exports.questionIdOf = void 0;
 const mongoose_1 = require("mongoose");
 const Response_model_1 = require("../model/Response.model");
 const questionIdOf = (question) => {
@@ -52,6 +52,7 @@ const wasChildShown = (child, parentResponse, childResponse) => {
     }
     return !!childResponse && !isEmptyAnswer(childResponse.response);
 };
+exports.wasChildShown = wasChildShown;
 const buildTree = (contents) => {
     const byId = new Map();
     const children = new Map();
@@ -212,7 +213,7 @@ const scoreResponse = (responseset, contents, excludeIds) => {
         const maxScore = q.score ?? 0;
         const allChildren = children.get(id) ?? [];
         if (isSplitScoreParent(q)) {
-            const shown = allChildren.filter((child) => wasChildShown(child, responseById.get(id), responseById.get(idOf(child))));
+            const shown = allChildren.filter((child) => (0, exports.wasChildShown)(child, responseById.get(id), responseById.get(idOf(child))));
             const shownPoints = shown.reduce((sum, child) => sum + (child.score ?? 0), 0);
             const ownMax = Math.max(0, maxScore - shownPoints);
             const ownPart = own === undefined ? undefined : round2((Math.min(own, maxScore) / maxScore) * ownMax);

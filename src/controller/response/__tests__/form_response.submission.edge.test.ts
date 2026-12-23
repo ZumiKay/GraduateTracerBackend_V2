@@ -172,7 +172,7 @@ describe("Form Response Submission & Scoring Edge Tests", () => {
             _id: validFormId,
             type: "normal",
             title: "Tracer Survey",
-            setting: { acceptResponses: true },
+            setting: { acceptResponses: true, submitonce: true },
           }),
         }),
       });

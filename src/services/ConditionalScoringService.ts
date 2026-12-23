@@ -3,21 +3,13 @@ import { ContentType } from "../model/Content.model";
 import { ResponseSetType, ScoringMethod } from "../model/Response.model";
 
 /**
- * Scoring rules for questions with conditional (child) questions.
- *
- * A child question only appears after a particular answer to its parent, so
- * its points sit inside the parent's points: the form's maximum score counts
- * top-level questions only (QuestionService.calculateFormTotalScore), and a
- * respondent's total must do the same, or a correct child is counted twice.
+ * Scoring rules for questions with conditional question.
  *
  * Default (split score): a question's score covers itself and everything under
  * it. Its own answer is worth its score minus the scores of the children that
  * were shown, e.g. a parent worth 15 with two shown children worth 5 each is
  * split 5 / 5 / 5, so a wrong parent loses only 5. The same rule applies at
- * every level. A child that was not shown gives its points back to the parent;
- * one that was shown but skipped does not.
- * `score` on an answer stays the grade out of the question's full score; what
- * it counts for after the split is in `splitScore` / `splitMaxScore`.
+ * every level.
  *
  * Shared score (parent.useSharedScore): the parent and its children share one
  * score. Children are worth the parent's score, and the child the respondent
@@ -54,9 +46,11 @@ const parentIdOf = (q: ScoringQuestion): string | undefined =>
 export const isSharedScoreParent = (q?: ScoringQuestion): boolean =>
   !!q?.useSharedScore && !q.isBonusScore;
 
-/** No scoring mode is switched on: the parent's score is split with its children */
 const isSplitScoreParent = (q: ScoringQuestion): boolean =>
-  !q.isBonusScore && !q.useSharedScore && !q.useChildScoreSum && (q.score ?? 0) > 0;
+  !q.isBonusScore &&
+  !q.useSharedScore &&
+  !q.useChildScoreSum &&
+  (q.score ?? 0) > 0;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -65,20 +59,19 @@ const isEmptyAnswer = (response: unknown): boolean =>
   response === null ||
   response === "" ||
   (Array.isArray(response) && response.length === 0);
-
-/**
- * The option indexes chosen in an answer to a choice question, or undefined
- * when the answer isn't in a form that can be read as options.
- */
 const chosenOptions = (response: unknown): number[] | undefined => {
   if (isEmptyAnswer(response)) return [];
   const value =
-    typeof response === "object" && !Array.isArray(response) && "key" in (response as object)
+    typeof response === "object" &&
+    !Array.isArray(response) &&
+    "key" in (response as object)
       ? (response as { key: unknown }).key
       : response;
   if (isEmptyAnswer(value)) return [];
   const options = (Array.isArray(value) ? value : [value]).map((v) =>
-    typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v)) ? Number(v) : NaN,
+    typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v))
+      ? Number(v)
+      : NaN,
   );
   return options.some(Number.isNaN) ? undefined : options;
 };
@@ -88,13 +81,15 @@ const chosenOptions = (response: unknown): number[] | undefined => {
  * answer, because skipped children may be missing from the submission and
  * hidden ones may be sent as empty answers.
  */
-const wasChildShown = (
+export const wasChildShown = (
   child: ScoringQuestion,
   parentResponse: ResponseSetType | undefined,
   childResponse: ResponseSetType | undefined,
 ): boolean => {
   const optIdx = child.parentcontent?.optIdx;
-  const chosen = parentResponse ? chosenOptions(parentResponse.response) : undefined;
+  const chosen = parentResponse
+    ? chosenOptions(parentResponse.response)
+    : undefined;
   if (chosen && optIdx !== undefined && optIdx !== null) {
     return chosen.includes(Number(optIdx));
   }
@@ -160,7 +155,9 @@ export const applySharedScores = (
       .map((child) => responseById.get(idOf(child)))
       .filter(
         (r): r is ResponseSetType =>
-          !!r && typeof r.score === "number" && r.scoringMethod !== ScoringMethod.MANUAL,
+          !!r &&
+          typeof r.score === "number" &&
+          r.scoringMethod !== ScoringMethod.MANUAL,
       );
 
     // No child was answered: the parent keeps the score of its own answer
@@ -212,9 +209,10 @@ export const mirrorSharedScoreEdits = (
   for (const parent of contents) {
     if (!isSharedScoreParent(parent)) continue;
     const parentId = idOf(parent);
-    const members = [parentId, ...(children.get(parentId) ?? []).map(idOf)].filter(
-      (id) => responseById.has(id),
-    );
+    const members = [
+      parentId,
+      ...(children.get(parentId) ?? []).map(idOf),
+    ].filter((id) => responseById.has(id));
     const edited = members.filter((id) => editedScores.has(id));
     if (edited.length === 0) continue;
 
@@ -308,19 +306,34 @@ const scoreResponse = (
 
     if (isSplitScoreParent(q)) {
       const shown = allChildren.filter((child) =>
-        wasChildShown(child, responseById.get(id), responseById.get(idOf(child))),
+        wasChildShown(
+          child,
+          responseById.get(id),
+          responseById.get(idOf(child)),
+        ),
       );
-      const shownPoints = shown.reduce((sum, child) => sum + (child.score ?? 0), 0);
+      const shownPoints = shown.reduce(
+        (sum, child) => sum + (child.score ?? 0),
+        0,
+      );
       const ownMax = Math.max(0, maxScore - shownPoints);
       const ownPart =
-        own === undefined ? undefined : round2((Math.min(own, maxScore) / maxScore) * ownMax);
+        own === undefined
+          ? undefined
+          : round2((Math.min(own, maxScore) / maxScore) * ownMax);
       if (shownPoints > 0) splits.set(id, { score: ownPart, maxScore: ownMax });
 
-      const childSum = shown.reduce((sum, child) => sum + contribution(child), 0);
+      const childSum = shown.reduce(
+        (sum, child) => sum + contribution(child),
+        0,
+      );
       return Math.min(maxScore, (ownPart ?? 0) + childSum);
     }
 
-    const sum = allChildren.reduce((acc, child) => acc + contribution(child), own ?? 0);
+    const sum = allChildren.reduce(
+      (acc, child) => acc + contribution(child),
+      own ?? 0,
+    );
     return q.isBonusScore || maxScore <= 0 ? sum : Math.min(maxScore, sum);
   };
 

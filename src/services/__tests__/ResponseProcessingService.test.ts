@@ -35,7 +35,7 @@ describe("ResponseProcessingService", () => {
       {
         _id: q1Id,
         formId,
-        type: QuestionType.Text,
+        type: QuestionType.ShortAnswer,
         require: true,
         questionId: "1",
       },
@@ -133,7 +133,7 @@ describe("ResponseProcessingService", () => {
         ResponseProcessingService.processNormalFormSubmission(
           submissionData as never,
         ),
-      ).rejects.toThrow("Require");
+      ).rejects.toThrow("Please answer the required questions: Question 1");
     });
 
     test("should throw error if answer format is invalid", async () => {
@@ -181,9 +181,8 @@ describe("ResponseProcessingService", () => {
       (Content.find as jest.Mock).mockReturnValue({
         lean: jest.fn().mockResolvedValue(mockQuestions),
       });
-      (FormResponse.create as jest.Mock).mockResolvedValue({
-        _id: new Types.ObjectId(),
-      });
+      const savedId = new Types.ObjectId();
+      (FormResponse.create as jest.Mock).mockResolvedValue({ _id: savedId });
 
       const submissionData = {
         formId: formId.toString(),
@@ -201,7 +200,10 @@ describe("ResponseProcessingService", () => {
           submissionData as never,
         );
 
-      expect(result).toEqual({ message: "Form Submitted" });
+      expect(result).toEqual({
+        message: "Form Submitted",
+        responseId: savedId.toString(),
+      });
       expect(FormResponse.create).toHaveBeenCalledWith(
         expect.objectContaining({
           completionStatus: ResponseCompletionStatus.completed,
@@ -275,7 +277,10 @@ describe("ResponseProcessingService", () => {
       });
 
       (Content.find as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
+        lean: jest.fn().mockResolvedValue([
+          { _id: q1Id, qIdx: 1, type: QuestionType.ShortAnswer, score: 10 },
+          { _id: q2Id, qIdx: 2, type: QuestionType.ShortAnswer, score: 10 },
+        ]),
       });
 
       (FormResponse.create as jest.Mock).mockResolvedValue({
@@ -331,7 +336,10 @@ describe("ResponseProcessingService", () => {
       });
 
       (Content.find as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
+        lean: jest.fn().mockResolvedValue([
+          { _id: q1Id, qIdx: 1, type: QuestionType.ShortAnswer, score: 10 },
+          { _id: q2Id, qIdx: 2, type: QuestionType.ShortAnswer, score: 10 },
+        ]),
       });
 
       (FormResponse.create as jest.Mock).mockResolvedValue({

@@ -63,13 +63,14 @@ export class RespondentTrackingService {
 
     const orConditions: Record<string, unknown>[] = [];
 
-    if (respondentEmail)
-      orConditions.push({
-        respondentEmail,
-      });
-    if (respondentIP) orConditions.push({ respondentIP });
-
-    if (respondentFingerprint) orConditions.push({ respondentFingerprint });
+    // A known email identifies the respondent. Device and IP are only used
+    // without one: people on the same network or device model share them.
+    if (respondentEmail) {
+      orConditions.push({ respondentEmail });
+    } else {
+      if (respondentIP) orConditions.push({ respondentIP });
+      if (respondentFingerprint) orConditions.push({ respondentFingerprint });
+    }
 
     if (orConditions.length === 0) return { hasResponded: undefined };
 

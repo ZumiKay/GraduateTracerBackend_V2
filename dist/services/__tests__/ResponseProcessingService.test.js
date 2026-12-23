@@ -64,7 +64,7 @@ describe("ResponseProcessingService", () => {
             {
                 _id: q1Id,
                 formId,
-                type: Content_model_1.QuestionType.Text,
+                type: Content_model_1.QuestionType.ShortAnswer,
                 require: true,
                 questionId: "1",
             },
@@ -141,7 +141,7 @@ describe("ResponseProcessingService", () => {
                 ],
                 req: {},
             };
-            await expect(ResponseProcessingService_1.ResponseProcessingService.processNormalFormSubmission(submissionData)).rejects.toThrow("Require");
+            await expect(ResponseProcessingService_1.ResponseProcessingService.processNormalFormSubmission(submissionData)).rejects.toThrow("Please answer the required questions: Question 1");
         });
         test("should throw error if answer format is invalid", async () => {
             Form_model_1.default.findById.mockReturnValue({
@@ -181,9 +181,8 @@ describe("ResponseProcessingService", () => {
             Content_model_1.default.find.mockReturnValue({
                 lean: jest.fn().mockResolvedValue(mockQuestions),
             });
-            Response_model_1.default.create.mockResolvedValue({
-                _id: new mongoose_1.Types.ObjectId(),
-            });
+            const savedId = new mongoose_1.Types.ObjectId();
+            Response_model_1.default.create.mockResolvedValue({ _id: savedId });
             const submissionData = {
                 formId: formId.toString(),
                 respondentEmail: "user@example.com",
@@ -195,7 +194,10 @@ describe("ResponseProcessingService", () => {
                 req: {},
             };
             const result = await ResponseProcessingService_1.ResponseProcessingService.processNormalFormSubmission(submissionData);
-            expect(result).toEqual({ message: "Form Submitted" });
+            expect(result).toEqual({
+                message: "Form Submitted",
+                responseId: savedId.toString(),
+            });
             expect(Response_model_1.default.create).toHaveBeenCalledWith(expect.objectContaining({
                 completionStatus: Response_model_1.ResponseCompletionStatus.completed,
                 respondentType: Response_model_1.RespondentType.user,
@@ -254,7 +256,10 @@ describe("ResponseProcessingService", () => {
                 hasUnansweredScoredQuestion: false,
             });
             Content_model_1.default.find.mockReturnValue({
-                lean: jest.fn().mockResolvedValue([]),
+                lean: jest.fn().mockResolvedValue([
+                    { _id: q1Id, qIdx: 1, type: Content_model_1.QuestionType.ShortAnswer, score: 10 },
+                    { _id: q2Id, qIdx: 2, type: Content_model_1.QuestionType.ShortAnswer, score: 10 },
+                ]),
             });
             Response_model_1.default.create.mockResolvedValue({
                 _id: responseId,
@@ -299,7 +304,10 @@ describe("ResponseProcessingService", () => {
                 hasUnansweredScoredQuestion: false,
             });
             Content_model_1.default.find.mockReturnValue({
-                lean: jest.fn().mockResolvedValue([]),
+                lean: jest.fn().mockResolvedValue([
+                    { _id: q1Id, qIdx: 1, type: Content_model_1.QuestionType.ShortAnswer, score: 10 },
+                    { _id: q2Id, qIdx: 2, type: Content_model_1.QuestionType.ShortAnswer, score: 10 },
+                ]),
             });
             Response_model_1.default.create.mockResolvedValue({
                 _id: responseId,

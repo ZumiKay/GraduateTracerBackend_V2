@@ -51,6 +51,7 @@ const fingerprint_1 = require("../../utilities/fingerprint");
 const cookieHelper_1 = require("../../utilities/cookieHelper");
 const formHelpers_1 = require("../../utilities/formHelpers");
 const Content_model_1 = __importDefault(require("../../model/Content.model"));
+const SubmissionPreparation_1 = require("../../services/SubmissionPreparation");
 class FormResponseSubmissionController {
     static publicSubmitValidate = zod_1.default.object({
         body: zod_1.default.object({
@@ -107,8 +108,11 @@ class FormResponseSubmissionController {
             };
             submissionDataWithTracking =
                 RespondentTrackingService_1.RespondentTrackingService.createSubmissionWithTracking(baseSubmissionData, req);
-            const checkResponseExist = await RespondentTrackingService_1.RespondentTrackingService.checkRespondentExists(submissionDataWithTracking);
-            if (checkResponseExist.hasResponded) {
+            // Answering again is only blocked on submit-once forms
+            const checkResponseExist = form.setting?.submitonce
+                ? await RespondentTrackingService_1.RespondentTrackingService.checkRespondentExists(submissionDataWithTracking)
+                : undefined;
+            if (checkResponseExist?.hasResponded) {
                 return helper_1.SendResponse.badRequest(res, "Form already submitted", {
                     isResponded: true,
                 });
@@ -125,6 +129,12 @@ class FormResponseSubmissionController {
                 }
             }
             catch (processingError) {
+                if (processingError instanceof SubmissionPreparation_1.SubmissionError) {
+                    return res.status(400).json({
+                        ...(0, helper_1.ReturnCode)(400, processingError.message),
+                        submissionId,
+                    });
+                }
                 console.error(`[${submissionId}] Error during form processing:`, processingError);
                 return res.status(500).json({
                     ...(0, helper_1.ReturnCode)(500, "Failed to process form submission"),
@@ -150,10 +160,16 @@ class FormResponseSubmissionController {
             if (!result || !result.responseId) {
                 throw new Error("Failed to submit the form");
             }
-            await notification_controller_1.NotificationController.NotifyNewResponse(formId, result.responseId, {
-                name: respondentName,
-                email: respondentEmail,
-            });
+            // The response is already saved, so a notification problem must not fail it
+            try {
+                await notification_controller_1.NotificationController.NotifyNewResponse(formId, result.responseId, {
+                    name: respondentName,
+                    email: respondentEmail,
+                });
+            }
+            catch (notifyError) {
+                console.error(`[${submissionId}] Notify new response error:`, notifyError);
+            }
             return res.status(200).json({
                 ...(0, helper_1.ReturnCode)(200, "Form submitted successfully"),
                 data: result,
@@ -275,8 +291,10 @@ class FormResponseSubmissionController {
                     if (!initialData || !initialData.setting?.acceptResponses) {
                         return helper_1.SendResponse.notFound(res, initialData ? "Form is closed" : "Form not found");
                     }
-                    //Check if the respondent already response
-                    if (initialData.setting.submitonce) {
+                    //Check if the respondent already response. Forms that ask for an
+                    //email can only tell once the respondent has logged in.
+                    if (initialData.setting.submitonce &&
+                        (isUserAlreadyAuthenticated || !initialData.setting.email)) {
                         const respondentFingerPrint = fingerprint_1.FingerprintService.extractFingerprintFromRequest(req);
                         const fingerprintHash = fingerprint_1.FingerprintService.generateFingerprint(respondentFingerPrint);
                         const trackingResult = await RespondentTrackingService_1.RespondentTrackingService.checkRespondentExists({

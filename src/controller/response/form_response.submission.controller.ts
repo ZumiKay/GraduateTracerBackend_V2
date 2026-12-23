@@ -33,6 +33,7 @@ import {
   isValidObjectIdString,
 } from "../../utilities/formHelpers";
 import Content from "../../model/Content.model";
+import { SubmissionError } from "../../services/SubmissionPreparation";
 
 export interface SubmitResponseBodyType {
   responseSet?: Array<ResponseSetType>;
@@ -44,7 +45,7 @@ export class FormResponseSubmissionController {
   static publicSubmitValidate = Zod.object({
     body: Zod.object({
       formId: Zod.string().min(1, "Form is required"),
-      respondentEmail: Zod.string().email().optional(),
+      respondentEmail: Zod.email().optional(),
       respondentName: Zod.string().optional(),
     }),
   });
@@ -77,9 +78,7 @@ export class FormResponseSubmissionController {
         return res.status(404).json(ReturnCode(404, "Form not found"));
       }
 
-      // Who is submitting comes from the respondent's verified session, never
-      // from the request body: otherwise anyone could submit as any email.
-      // Forms that don't ask for email have no session and record no email.
+      //Verified FormSession
       const session = req.formsession?.sub
         ? await Formsession.findOne({
             session_id: req.formsession.sub,
@@ -114,12 +113,14 @@ export class FormResponseSubmissionController {
           req,
         );
 
-      const checkResponseExist =
-        await RespondentTrackingService.checkRespondentExists(
-          submissionDataWithTracking,
-        );
+      // Answering again is only blocked on submit-once forms
+      const checkResponseExist = form.setting?.submitonce
+        ? await RespondentTrackingService.checkRespondentExists(
+            submissionDataWithTracking,
+          )
+        : undefined;
 
-      if (checkResponseExist.hasResponded) {
+      if (checkResponseExist?.hasResponded) {
         return SendResponse.badRequest(res, "Form already submitted", {
           isResponded: true,
         });
@@ -141,6 +142,13 @@ export class FormResponseSubmissionController {
           );
         }
       } catch (processingError) {
+        if (processingError instanceof SubmissionError) {
+          return res.status(400).json({
+            ...ReturnCode(400, processingError.message),
+            submissionId,
+          });
+        }
+
         console.error(
           `[${submissionId}] Error during form processing:`,
           processingError,
@@ -159,7 +167,10 @@ export class FormResponseSubmissionController {
       if (form.setting?.submitonce && req.formsession) {
         if (process.env.USE_NGROK === "true") {
           const clearOpts = getClearCookieOptions({ sameSite: "strict" });
-          res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE as string, clearOpts);
+          res.clearCookie(
+            process.env.ACCESS_RESPONDENT_COOKIE as string,
+            clearOpts,
+          );
           res.clearCookie(process.env.RESPONDENT_COOKIE as string, clearOpts);
         } else {
           res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE as string);
@@ -173,14 +184,22 @@ export class FormResponseSubmissionController {
         throw new Error("Failed to submit the form");
       }
 
-      await NotificationController.NotifyNewResponse(
-        formId,
-        result.responseId,
-        {
-          name: respondentName,
-          email: respondentEmail,
-        },
-      );
+      // The response is already saved, so a notification problem must not fail it
+      try {
+        await NotificationController.NotifyNewResponse(
+          formId,
+          result.responseId,
+          {
+            name: respondentName,
+            email: respondentEmail,
+          },
+        );
+      } catch (notifyError) {
+        console.error(
+          `[${submissionId}] Notify new response error:`,
+          notifyError,
+        );
+      }
 
       return res.status(200).json({
         ...ReturnCode(200, "Form submitted successfully"),
@@ -336,8 +355,12 @@ export class FormResponseSubmissionController {
             );
           }
 
-          //Check if the respondent already response
-          if (initialData.setting.submitonce) {
+          //Check if the respondent already response. Forms that ask for an
+          //email can only tell once the respondent has logged in.
+          if (
+            initialData.setting.submitonce &&
+            (isUserAlreadyAuthenticated || !initialData.setting.email)
+          ) {
             const respondentFingerPrint =
               FingerprintService.extractFingerprintFromRequest(req);
             const fingerprintHash = FingerprintService.generateFingerprint(
