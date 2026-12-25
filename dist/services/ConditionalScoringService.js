@@ -17,26 +17,28 @@ const idOf = (q) => q._id?.toString() ?? "";
 const parentIdOf = (q) => q.parentcontent?.qId ? q.parentcontent.qId.toString() : undefined;
 const isSharedScoreParent = (q) => !!q?.useSharedScore && !q.isBonusScore;
 exports.isSharedScoreParent = isSharedScoreParent;
-/** No scoring mode is switched on: the parent's score is split with its children */
-const isSplitScoreParent = (q) => !q.isBonusScore && !q.useSharedScore && !q.useChildScoreSum && (q.score ?? 0) > 0;
+const isSplitScoreParent = (q) => !q.isBonusScore &&
+    !q.useSharedScore &&
+    !q.useChildScoreSum &&
+    (q.score ?? 0) > 0;
 const round2 = (n) => Math.round(n * 100) / 100;
 const isEmptyAnswer = (response) => response === undefined ||
     response === null ||
     response === "" ||
     (Array.isArray(response) && response.length === 0);
-/**
- * The option indexes chosen in an answer to a choice question, or undefined
- * when the answer isn't in a form that can be read as options.
- */
 const chosenOptions = (response) => {
     if (isEmptyAnswer(response))
         return [];
-    const value = typeof response === "object" && !Array.isArray(response) && "key" in response
+    const value = typeof response === "object" &&
+        !Array.isArray(response) &&
+        "key" in response
         ? response.key
         : response;
     if (isEmptyAnswer(value))
         return [];
-    const options = (Array.isArray(value) ? value : [value]).map((v) => typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v)) ? Number(v) : NaN);
+    const options = (Array.isArray(value) ? value : [value]).map((v) => typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v))
+        ? Number(v)
+        : NaN);
     return options.some(Number.isNaN) ? undefined : options;
 };
 /**
@@ -46,7 +48,9 @@ const chosenOptions = (response) => {
  */
 const wasChildShown = (child, parentResponse, childResponse) => {
     const optIdx = child.parentcontent?.optIdx;
-    const chosen = parentResponse ? chosenOptions(parentResponse.response) : undefined;
+    const chosen = parentResponse
+        ? chosenOptions(parentResponse.response)
+        : undefined;
     if (chosen && optIdx !== undefined && optIdx !== null) {
         return chosen.includes(Number(optIdx));
     }
@@ -101,7 +105,9 @@ const applySharedScores = (responseset, contents) => {
         // Children the respondent answered and that could be scored automatically
         const scoredChildren = (children.get(idOf(parent)) ?? [])
             .map((child) => responseById.get(idOf(child)))
-            .filter((r) => !!r && typeof r.score === "number" && r.scoringMethod !== Response_model_1.ScoringMethod.MANUAL);
+            .filter((r) => !!r &&
+            typeof r.score === "number" &&
+            r.scoringMethod !== Response_model_1.ScoringMethod.MANUAL);
         // No child was answered: the parent keeps the score of its own answer
         if (scoredChildren.length === 0)
             continue;
@@ -136,7 +142,10 @@ const mirrorSharedScoreEdits = (responseset, contents, editedScores) => {
         if (!(0, exports.isSharedScoreParent)(parent))
             continue;
         const parentId = idOf(parent);
-        const members = [parentId, ...(children.get(parentId) ?? []).map(idOf)].filter((id) => responseById.has(id));
+        const members = [
+            parentId,
+            ...(children.get(parentId) ?? []).map(idOf),
+        ].filter((id) => responseById.has(id));
         const edited = members.filter((id) => editedScores.has(id));
         if (edited.length === 0)
             continue;
@@ -216,7 +225,9 @@ const scoreResponse = (responseset, contents, excludeIds) => {
             const shown = allChildren.filter((child) => (0, exports.wasChildShown)(child, responseById.get(id), responseById.get(idOf(child))));
             const shownPoints = shown.reduce((sum, child) => sum + (child.score ?? 0), 0);
             const ownMax = Math.max(0, maxScore - shownPoints);
-            const ownPart = own === undefined ? undefined : round2((Math.min(own, maxScore) / maxScore) * ownMax);
+            const ownPart = own === undefined
+                ? undefined
+                : round2((Math.min(own, maxScore) / maxScore) * ownMax);
             if (shownPoints > 0)
                 splits.set(id, { score: ownPart, maxScore: ownMax });
             const childSum = shown.reduce((sum, child) => sum + contribution(child), 0);

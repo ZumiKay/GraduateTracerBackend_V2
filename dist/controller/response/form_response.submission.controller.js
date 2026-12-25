@@ -56,7 +56,7 @@ class FormResponseSubmissionController {
     static publicSubmitValidate = zod_1.default.object({
         body: zod_1.default.object({
             formId: zod_1.default.string().min(1, "Form is required"),
-            respondentEmail: zod_1.default.string().email().optional(),
+            respondentEmail: zod_1.default.email().optional(),
             respondentName: zod_1.default.string().optional(),
         }),
     });
@@ -81,9 +81,7 @@ class FormResponseSubmissionController {
             if (!form) {
                 return res.status(404).json((0, helper_1.ReturnCode)(404, "Form not found"));
             }
-            // Who is submitting comes from the respondent's verified session, never
-            // from the request body: otherwise anyone could submit as any email.
-            // Forms that don't ask for email have no session and record no email.
+            //Verified FormSession
             const session = req.formsession?.sub
                 ? await Formsession_model_1.default.findOne({
                     session_id: req.formsession.sub,
