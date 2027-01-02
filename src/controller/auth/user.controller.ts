@@ -12,6 +12,7 @@ import HandleEmail from "../../utilities/email";
 import bcrypt from "bcrypt";
 import { CustomRequest } from "../../types/customType";
 import sessionCache from "../../utilities/sessionCache";
+import { getClearCookieOptions } from "../../utilities/cookieHelper";
 import {
   checkVerificationCode,
   clearVerificationCode,
@@ -263,6 +264,19 @@ export async function DeleteUser(req: CustomRequest, res: Response) {
     const deleted = await User.findByIdAndDelete(targetId);
     if (!deleted)
       return res.status(404).json(ReturnCode(404, "User not found"));
+
+    // A deleted account must not stay signed in anywhere
+    await Usersession.deleteMany({ user: targetId as never });
+    sessionCache.invalidateUser(targetId);
+    if (currentUser.sub === targetId) {
+      for (const name of [
+        process.env.ACCESS_TOKEN_COOKIE,
+        process.env.REFRESH_TOKEN_COOKIE,
+      ]) {
+        if (name) res.clearCookie(name, getClearCookieOptions());
+      }
+    }
+
     return res.status(200).json(ReturnCode(200, "User Deleted"));
   } catch (error) {
     console.log("Delete User", error);

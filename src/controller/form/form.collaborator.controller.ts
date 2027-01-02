@@ -388,8 +388,9 @@ export async function GetFormCollaborators(req: CustomRequest, res: Response) {
     if (!hasAccess || isEditor)
       return res.status(403).json(ReturnCode(403, "Access denied"));
 
-    const formCreator = form.user as unknown as UserType;
-    const primaryOwner: FormCollarboratorDataType = {
+    // Null when the main owner deleted their account: the form is kept
+    const formCreator = form.user as unknown as UserType | null;
+    const primaryOwner: FormCollarboratorDataType | null = formCreator && {
       _id: formCreator._id.toString(),
       name: formCreator.email?.split("@")[0] || "Unknown",
       email: formCreator.email,
@@ -434,22 +435,20 @@ export async function GetFormCollaborators(req: CustomRequest, res: Response) {
     let pendingOwnershipTransfer = null;
     if (form.pendingOwnershipTransfer) {
       const fromUser = form.pendingOwnershipTransfer
-        .fromUser as unknown as UserType;
+        .fromUser as unknown as UserType | null;
       const toUser = form.pendingOwnershipTransfer
-        .toUser as unknown as UserType;
+        .toUser as unknown as UserType | null;
       const isExpired = Date.now() > form.pendingOwnershipTransfer.expireIn;
       pendingOwnershipTransfer = {
         _id: form.pendingOwnershipTransfer._id.toString(),
         fromUser: {
           _id:
-            fromUser._id?.toString() ||
-            form.pendingOwnershipTransfer.fromUser.toString(),
+            fromUser?._id?.toString() ?? "",
           email: fromUser?.email || "Unknown",
         },
         toUser: {
           _id:
-            toUser._id?.toString() ||
-            form.pendingOwnershipTransfer.toUser.toString(),
+            toUser?._id?.toString() ?? "",
           email: toUser?.email || "Unknown",
         },
         expireIn: form.pendingOwnershipTransfer.expireIn,

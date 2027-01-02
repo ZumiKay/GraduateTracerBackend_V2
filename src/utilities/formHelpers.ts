@@ -9,6 +9,13 @@ export function isValidObjectIdString(id: string): boolean {
   return typeof id === "string" && id.length === 24 && /^[0-9a-fA-F]{24}$/.test(id);
 }
 
+// ID of a user reference, whether it is a plain ID or a populated user.
+// Null when a populated user no longer exists (the account was deleted).
+function userRefId(ref: unknown): string | null {
+  if (!ref) return null;
+  return String((ref as { _id?: unknown })._id ?? ref);
+}
+
 export function hasFormAccess(form: FormType, userId: Types.ObjectId): boolean {
   try {
     const userIdStr = userId.toString();
@@ -18,7 +25,7 @@ export function hasFormAccess(form: FormType, userId: Types.ObjectId): boolean {
     form.owners?.forEach((i) => HaveAccessID.add(i._id.toString()));
 
     //Verify creator
-    form.user.equals(userId) && HaveAccessID.add(userId.toString());
+    userRefId(form.user) === userIdStr && HaveAccessID.add(userId.toString());
 
     return HaveAccessID.has(userIdStr);
   } catch (error) {
@@ -55,12 +62,12 @@ export function verifyRole(
   const user_id = userId.toString();
 
   if (role === CollaboratorType.creator) {
-    return user_id === form.user.toString();
+    return user_id === userRefId(form.user);
   }
 
   return role === CollaboratorType.editor
-    ? (form.editors?.some((i) => i.toString() === user_id) ?? false)
-    : (form.owners?.some((i) => i.toString() === user_id) ?? false);
+    ? (form.editors?.some((i) => userRefId(i) === user_id) ?? false)
+    : (form.owners?.some((i) => userRefId(i) === user_id) ?? false);
 }
 
 // Centralized access validation helper

@@ -391,6 +391,10 @@ describe("User Controller Unit Tests", () => {
   });
 
   describe("DeleteUser", () => {
+    beforeEach(() => {
+      mockRes.clearCookie = jest.fn();
+    });
+
     test("returns 401 if unauthenticated", async () => {
       mockReq = { user: undefined, body: { id: "user-1" } };
 
@@ -438,6 +442,8 @@ describe("User Controller Unit Tests", () => {
 
       expect(mockStatus).toHaveBeenCalledWith(200);
       expect(User.findByIdAndDelete).toHaveBeenCalledWith("user-1");
+      expect(Usersession.deleteMany).toHaveBeenCalledWith({ user: "user-1" });
+      expect(mockRes.clearCookie).toHaveBeenCalledTimes(2);
     });
 
     test("allows admin to delete another user account", async () => {
@@ -454,6 +460,11 @@ describe("User Controller Unit Tests", () => {
 
       expect(mockStatus).toHaveBeenCalledWith(200);
       expect(User.findByIdAndDelete).toHaveBeenCalledWith("target-user-2");
+      expect(Usersession.deleteMany).toHaveBeenCalledWith({
+        user: "target-user-2",
+      });
+      // The admin stays signed in
+      expect(mockRes.clearCookie).not.toHaveBeenCalled();
     });
   });
 });

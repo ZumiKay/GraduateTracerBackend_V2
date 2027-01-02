@@ -334,6 +334,58 @@ describe("Collaborator Controller Integration Tests", () => {
     });
   });
 
+  describe("a form whose main owner deleted their account", () => {
+    test("is kept, and a co-owner can still open and manage it", async () => {
+      await Form.findByIdAndUpdate(testForm._id, {
+        $addToSet: { owners: collaboratorUser._id, editors: otherUser._id },
+        pendingOwnershipTransfer: {
+          _id: new mongoose.Types.ObjectId(),
+          code: "transfer",
+          expireIn: Date.now() + 60_000,
+          fromUser: formOwner._id,
+          toUser: collaboratorUser._id,
+        },
+      });
+      const as = (token: string) => [
+        `${testEnv.ACCESS_TOKEN_COOKIE}=${token}`,
+      ];
+
+      const before = await Request(app)
+        .get(`${baseURL}/getformowners/${testForm.id}`)
+        .set("Cookie", as(collaboratorToken));
+      expect(before.status).toBe(200);
+      expect(before.body.data.primaryOwner._id).toBe(formOwner._id.toString());
+
+      const deleted = await Request(app)
+        .delete(`${baseURL}/deleteuser`)
+        .set("Cookie", as(ownerToken))
+        .send({ _id: formOwner._id.toString() });
+      expect(deleted.status).toBe(200);
+      expect(await Form.countDocuments({ _id: testForm._id })).toBe(1);
+
+      const collaborators = await Request(app)
+        .get(`${baseURL}/getformowners/${testForm.id}`)
+        .set("Cookie", as(collaboratorToken));
+      expect(collaborators.status).toBe(200);
+      expect(collaborators.body.data.primaryOwner).toBeNull();
+      expect(collaborators.body.data.allOwners).toHaveLength(1);
+
+      for (const ty of ["detail", "setting", "total", "response", "solution"]) {
+        const res = await Request(app)
+          .get(`${baseURL}/filteredform`)
+          .query({ ty, q: testForm.id, page: 1 })
+          .set("Cookie", as(collaboratorToken));
+        expect([ty, res.status]).toEqual([ty, 200]);
+      }
+
+      // Editors still can't see the collaborator list
+      const editor = await Request(app)
+        .get(`${baseURL}/getformowners/${testForm.id}`)
+        .set("Cookie", as(otherUserToken));
+      expect(editor.status).toBe(403);
+    });
+  });
+
   describe("DELETE /v0/api/removeformowner", () => {
     test("status 403 if non-creator tries to remove collaborator", async () => {
       const res = await Request(app)
