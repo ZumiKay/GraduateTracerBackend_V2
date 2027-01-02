@@ -43,6 +43,25 @@ describe("QuestionService", () => {
       expect(result.message).toBe("Invalid request payload");
     });
 
+    test.each([[{ $ne: null }], ["1"], [0], [-1], [1.5], [null]])(
+      "rejects non positive-integer page %p before querying",
+      async (page) => {
+        const result = await QuestionService.saveQuestion({
+          formId,
+          data: [],
+          page: page as never,
+        });
+
+        expect(result).toMatchObject({
+          success: false,
+          statusCode: 400,
+          message: "Invalid page number",
+        });
+        expect(Content.find).not.toHaveBeenCalled();
+        expect(Form.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
     test("returns error when validation issue is present in content", async () => {
       const result = await QuestionService.saveQuestion({
         formId,
@@ -529,6 +548,12 @@ describe("QuestionService", () => {
       (Content.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
       (Form.updateOne as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
 
+      // What is left: a question and a bonus question
+      (Content.find as jest.Mock).mockResolvedValue([
+        { score: 5 },
+        { score: 3, isBonusScore: true },
+      ]);
+
       const result = await QuestionService.deleteQuestion(
         q1Id.toString(),
         formId,
@@ -536,6 +561,10 @@ describe("QuestionService", () => {
 
       expect(result.success).toBe(true);
       expect(result.message).toBe("Question Deleted");
+      expect(Form.updateOne).toHaveBeenLastCalledWith(
+        { _id: formId },
+        { totalscore: 5, extraScore: 3 },
+      );
       expect(Content.deleteOne).toHaveBeenCalledWith({ _id: q1Id.toString() });
       expect(Content.deleteMany).toHaveBeenCalledWith({
         _id: { $in: [childId] },
@@ -544,7 +573,6 @@ describe("QuestionService", () => {
         { _id: formId },
         {
           $pull: { contentIds: q1Id.toString() },
-          $inc: { totalscore: -10 },
         },
       );
       // Only content of this form can be deleted
@@ -645,32 +673,6 @@ describe("QuestionService", () => {
       expect(result.noChanges).toBe(true);
       expect(result.version).toBe(1);
       expect(Form.findOneAndUpdate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("saveSolution", () => {
-    test("returns error if data is empty", async () => {
-      const result = await QuestionService.saveSolution([]);
-      expect(result.success).toBe(false);
-      expect(result.statusCode).toBe(400);
-      expect(result.message).toBe("No solution data provided");
-    });
-
-    test("successfully saves solutions using Form.bulkWrite", async () => {
-      (Form.bulkWrite as jest.Mock).mockResolvedValue({ ok: 1 });
-
-      const solutions = [
-        {
-          _id: new Types.ObjectId(),
-          answer: 1,
-        },
-      ];
-
-      const result = await QuestionService.saveSolution(solutions as never);
-
-      expect(result.success).toBe(true);
-      expect(result.message).toBe("Solution Saved");
-      expect(Form.bulkWrite).toHaveBeenCalled();
     });
   });
 

@@ -1,11 +1,10 @@
 import { ContentType, QuestionType, RangeType } from "../model/Content.model";
-import { ResponseAnswerType, ResponseSetType } from "../model/Response.model";
+import { ResponseAnswerType } from "../model/Response.model";
 import {
   ErrorValidatePropsType,
   PredefinedErrorMessage,
   ValidationErrorCodeEnum,
 } from "../types/validation.types";
-import { isRangeValueValid } from "../utilities/helper";
 
 export class ResponseContentValidationService {
   //Check the valid of question answers and scores
@@ -213,35 +212,6 @@ export class ResponseContentValidationService {
       obj.start !== undefined &&
       obj.end !== null &&
       obj.end !== undefined
-    );
-  }
-
-  static calculateResponseTotalScore(
-    responseSet: Array<ResponseSetType>,
-  ): number {
-    let totalscore = 0;
-
-    for (let r = 0; r < responseSet.length; r++) {
-      const res = responseSet[r];
-
-      //?Ignore the response have no saved question and question with parentContent
-      if (res.question) {
-        const ques = res.question as ContentType;
-        if (!ques.parentcontent) {
-          totalscore += res.score ?? 0;
-        }
-      }
-    }
-
-    return totalscore;
-  }
-
-  // Backward compatibility alias for typo
-  static calcualteResponseTotalScore(
-    responseSet: Array<ResponseSetType>,
-  ): number {
-    return ResponseContentValidationService.calculateResponseTotalScore(
-      responseSet,
     );
   }
 

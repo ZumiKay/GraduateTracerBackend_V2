@@ -45,7 +45,18 @@ class AnalyticsController {
       req.query as unknown as GetAnalyticsParamType,
     );
     if (!query) return res.status(400).json(ReturnCode(400));
+
+    const user = req.user;
+    if (!user) return res.status(403).json(ReturnCode(403));
+
     try {
+      const form = await ResponseValidationService.validateFormAccess(
+        query.formId,
+        user.sub,
+        res,
+      );
+      if (!form) return;
+
       const isOverViewData =
         await FormOverViewAnalyticsService.getFormAnalytics(
           query.formId,

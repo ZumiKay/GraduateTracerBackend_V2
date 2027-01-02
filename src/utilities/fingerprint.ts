@@ -64,36 +64,6 @@ export class FingerprintService {
     );
   }
 
-  static generateTrackingData(req: Request): {
-    fingerprint: string;
-    ip: string;
-    deviceInfo: BrowserFingerprint;
-    sessionId?: string;
-  } {
-    const clientIP = this.getClientIP(req);
-    const browserFingerprint = this.extractFingerprintFromRequest(req);
-    const fingerprintHash = this.generateFingerprint(browserFingerprint);
-
-    return {
-      fingerprint: fingerprintHash,
-      ip: clientIP,
-      deviceInfo: browserFingerprint,
-      sessionId: (req as any).session?.id || (req as any).sessionID,
-    };
-  }
-
-  static validateFingerprint(fingerprint: BrowserFingerprint): boolean {
-    // Basic validation - ensure we have some identifying information
-    const hasUserAgent =
-      fingerprint.userAgent && fingerprint.userAgent.length > 10;
-    const hasLanguage =
-      fingerprint.acceptLanguage && fingerprint.acceptLanguage.length > 0;
-    const hasEncoding =
-      fingerprint.acceptEncoding && fingerprint.acceptEncoding.length > 0;
-
-    return Boolean(hasUserAgent && (hasLanguage || hasEncoding));
-  }
-
   static getFingerprintStrength(fingerprint: BrowserFingerprint): number {
     let score = 0;
 

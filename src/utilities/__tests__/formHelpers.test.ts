@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import {
   formatResponseValue,
+  getLastQuestionIdx,
   hasFormAccess,
   isPrimaryOwner,
   isValidObjectIdString,
@@ -14,7 +15,7 @@ import {
   SubmitType,
   TypeForm,
 } from "../../model/Form.model";
-import { QuestionType } from "../../model/Content.model";
+import Content, { QuestionType } from "../../model/Content.model";
 
 describe("formHelpers", () => {
   const createObjectId = () => new Types.ObjectId();
@@ -380,6 +381,42 @@ describe("formHelpers", () => {
           questionType: QuestionType.CheckBox,
         }),
       ).toEqual([0, 1]);
+    });
+  });
+
+  describe("getLastQuestionIdx", () => {
+    let countSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      countSpy = jest
+        .spyOn(Content, "countDocuments")
+        .mockResolvedValue(4 as never);
+    });
+
+    afterEach(() => countSpy.mockRestore());
+
+    test("counts questions on earlier pages using plain values", async () => {
+      const formId = createObjectId();
+
+      await expect(getLastQuestionIdx(formId.toString(), 3)).resolves.toBe(4);
+      expect(countSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          formId: { $eq: formId },
+          page: { $lt: 3 },
+        }),
+      );
+    });
+
+    test("never queries with operator objects", async () => {
+      const operator = { $ne: null } as never;
+
+      await expect(
+        getLastQuestionIdx(createObjectId(), operator),
+      ).resolves.toBe(0);
+      await expect(getLastQuestionIdx(operator, 2)).rejects.toThrow(
+        "Invalid form ID format",
+      );
+      expect(countSpy).not.toHaveBeenCalled();
     });
   });
 });

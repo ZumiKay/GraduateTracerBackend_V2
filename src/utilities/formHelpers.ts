@@ -153,13 +153,22 @@ export async function getLastQuestionIdx(
   formId: string | Types.ObjectId,
   page: number,
 ): Promise<number> {
-  if (!page || page <= 1) {
+  // The declared types are not enforced at runtime: these values can come from
+  // a request body, where an object such as { $ne: null } would act as a query
+  // operator. Normalise both to plain values before building the query.
+  const pageNumber = Number(page);
+  if (!Number.isFinite(pageNumber) || pageNumber <= 1) {
     return 0;
   }
 
+  const formIdStr = String(formId);
+  if (!isValidObjectIdString(formIdStr)) {
+    throw new Error("Invalid form ID format");
+  }
+
   return Content.countDocuments({
-    formId,
-    page: { $lt: page },
+    formId: { $eq: new Types.ObjectId(formIdStr) },
+    page: { $lt: pageNumber },
     $or: [{ parentcontent: { $exists: false } }, { parentcontent: null }],
   });
 }

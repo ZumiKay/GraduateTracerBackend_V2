@@ -347,13 +347,6 @@ export class ResponseQueryService {
     });
   }
 
-  static async getGuestResponses(formId: string) {
-    return FormResponse.find({
-      formId,
-      userId: null,
-    }).lean();
-  }
-
   static async getPublicFormData(
     formId: string,
     page: number = 1,
@@ -625,7 +618,8 @@ export class ResponseQueryService {
   }
 
   static async GetResponseById({ id, formId }: { id: string; formId: string }) {
-    const isResponse = await FormResponse.findById(id)
+    // Scoped to the form, so access to one form can't read another's responses
+    const isResponse = await FormResponse.findOne({ _id: id, formId })
       .select(`${this.SUMMARY_SELECT_RESPONSE_FIELD} responseset formId`)
       .lean();
 

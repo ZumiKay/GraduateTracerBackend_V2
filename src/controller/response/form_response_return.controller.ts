@@ -338,6 +338,10 @@ class FormResponseReturnController extends FormResponseController {
       return res.status(400).json({ message: "Response ID is required" });
     }
 
+    if (!responseIds.every((id) => isValidObjectIdString(id))) {
+      return res.status(400).json({ message: "Invalid response ID" });
+    }
+
     if (!html) {
       return res.status(400).json({ message: "HTML content is required" });
     }
@@ -351,7 +355,14 @@ class FormResponseReturnController extends FormResponseController {
         return res.status(404).json({ message: "Response not found" });
       }
 
+      // Access is checked for one form, so every response must belong to it
       const formId = formResponses[0].formId;
+      if (formResponses.some((r) => String(r.formId) !== String(formId))) {
+        return res
+          .status(400)
+          .json({ message: "All responses must belong to the same form" });
+      }
+
       const form = await Form.findById(formId);
       if (!form) {
         return res.status(404).json({ message: "Form not found" });
@@ -413,7 +424,6 @@ class FormResponseReturnController extends FormResponseController {
       );
 
       const validResponseObjectIds = responseIds
-        .filter((id) => isValidObjectIdString(id))
         .map((id) => new Types.ObjectId(id));
 
       await FormResponse.updateMany(

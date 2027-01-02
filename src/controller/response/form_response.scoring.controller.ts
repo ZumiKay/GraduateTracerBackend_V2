@@ -45,13 +45,12 @@ export class FormResponseScoringController {
         }
       }
 
-      const { response, form } =
-        await ResponseValidationService.validateResponseAccess(
-          responseId,
-          validation.user.sub,
-          res,
-        );
-      if (!response || !form) return;
+      const access = await ResponseValidationService.validateResponseAccess(
+        responseId,
+        validation.user.sub,
+        res,
+      );
+      if (!access) return;
 
       const result = await ResponseProcessingService.updateResponseScores({
         responseId,
@@ -84,13 +83,12 @@ export class FormResponseScoringController {
           );
       }
 
-      const { response, form } =
-        await ResponseValidationService.validateResponseAccess(
-          responseId,
-          validation.user.sub,
-          res,
-        );
-      if (!response || !form) return;
+      const access = await ResponseValidationService.validateResponseAccess(
+        responseId,
+        validation.user.sub,
+        res,
+      );
+      if (!access) return;
 
       await ResponseProcessingService.updateResponseScores({
         responseId,
@@ -147,30 +145,29 @@ export class FormResponseScoringController {
         }
       }
 
-      // Check form access for the form of these responses
-      const responseIds = updates
-        .map((u) => u.responseId)
-        .filter(isValidObjectIdString);
-      if (responseIds.length > 0) {
-        const firstResp = await FormResponse.findById(responseIds[0])
-          .select("formId")
-          .lean();
-        if (firstResp) {
-          const form = await Form.findById(firstResp.formId);
-          if (
-            form &&
-            !hasFormAccess(form as any, new Types.ObjectId(validation.user.sub))
-          ) {
-            return res
-              .status(403)
-              .json(
-                ReturnCode(
-                  403,
-                  "Access denied to update scores for this form",
-                ),
-              );
-          }
-        }
+      const responseIds: unknown[] = updates.map((u) => u.responseId);
+      if (!responseIds.every((id) => isValidObjectIdString(id as string))) {
+        return res.status(400).json(ReturnCode(400, "Invalid response ID"));
+      }
+
+      // Every response must belong to a form this user can access, not just
+      // the first one
+      const formIds = await FormResponse.distinct("formId", {
+        _id: { $in: responseIds as string[] },
+      });
+      const forms = await Form.find({ _id: { $in: formIds } })
+        .select("user owners editors")
+        .lean();
+      const userId = new Types.ObjectId(validation.user.sub);
+      if (
+        forms.length !== formIds.length ||
+        !forms.every((form) => hasFormAccess(form as any, userId))
+      ) {
+        return res
+          .status(403)
+          .json(
+            ReturnCode(403, "Access denied to update scores for this form"),
+          );
       }
 
       const result =

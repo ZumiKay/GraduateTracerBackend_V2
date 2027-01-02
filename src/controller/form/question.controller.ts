@@ -7,18 +7,8 @@ import { formCollaboration } from "../../services/FormCollaborationService";
 import QuestionService, {
   SaveQuestionPayload,
 } from "../../services/Question.Service";
-import { AnswerKey } from "../../model/Content.model";
 
 class QuestionController {
-  /**
-   * Save Question Handler
-   *
-   * Features:
-   * - Question creation and update
-   * - Conditional question processing
-   * - Score calculation
-   * - Automatic cleanup of deleted questions
-   */
   public SaveQuestion = async (req: CustomRequest, res: Response) => {
     try {
       const payload = req.body as SaveQuestionPayload;
@@ -49,7 +39,10 @@ class QuestionController {
       }
 
       // Live refresh: push the saved page to the other open editors
-      if (typeof result.version === "number" && typeof payload.page === "number") {
+      if (
+        typeof result.version === "number" &&
+        typeof payload.page === "number"
+      ) {
         formCollaboration.broadcastContent(
           payload.formId,
           {
@@ -96,7 +89,10 @@ class QuestionController {
       }
 
       // Live refresh: the page lost a question
-      if (typeof result.page === "number" && typeof result.version === "number") {
+      if (
+        typeof result.page === "number" &&
+        typeof result.version === "number"
+      ) {
         formCollaboration.broadcastContent(
           formId,
           {
@@ -116,29 +112,6 @@ class QuestionController {
       return res
         .status(500)
         .json(ReturnCode(500, "Error occurred while deleting question"));
-    }
-  };
-
-  /**
-   * Save Solution Handler
-   */
-  public SaveSolution = async (req: CustomRequest, res: Response) => {
-    try {
-      const data = req.body as Array<AnswerKey>;
-      const result = await QuestionService.saveSolution(data);
-
-      if (!result.success) {
-        return res
-          .status(result.statusCode || 400)
-          .json(ReturnCode(result.statusCode || 400, result.message));
-      }
-
-      return res
-        .status(200)
-        .json(ReturnCode(200, result.message || "Solution Saved"));
-    } catch (error) {
-      console.log("Save Solution", error);
-      return res.status(500).json(ReturnCode(500));
     }
   };
 

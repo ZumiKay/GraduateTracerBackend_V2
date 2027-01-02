@@ -27,6 +27,7 @@ ResponseRouter.get(
 
 ResponseRouter.patch(
   "/sessionremoval/:code",
+  TrafficControl.SessionRemovalRateLimit as unknown as RequestHandler,
   FormsessionService.ReplaceSession as unknown as RequestHandler,
 );
 

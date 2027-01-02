@@ -233,20 +233,7 @@ export const formValidationErrorByContentTypes: Record<
   },
 };
 
-export const formValidationErrorByContentType = formValidationErrorByContentTypes;
-
 export class FormValidationService {
-  public static formValidationErrorByContentTypes = formValidationErrorByContentTypes;
-  public static formValidationErrorByContentType = formValidationErrorByContentType;
-
-  static ValidationResultInitial: ValidationResult = {
-    isValid: true,
-    errors: [],
-    warnings: [],
-    missingAnswers: [],
-    missingScores: [],
-    wrongScores: [],
-  };
   public static validationFormHandler = async (req: Request, res: Response) => {
     const { formId, action, page, p } = req.query as {
       formId?: string;

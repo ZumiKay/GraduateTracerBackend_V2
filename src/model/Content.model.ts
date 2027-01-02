@@ -249,55 +249,6 @@ const ContentSchema = new Schema<ContentType>(
   { timestamps: true },
 );
 
-//Pre-save middleware to update form total score
-ContentSchema.pre("save", async function (next) {
-  try {
-    const Form = require("./Form.model").default;
-
-    // Calculate total score for all contents in this form, excluding Text questions
-    const allContents = await Content.find({ formId: this.formId });
-    const totalScore =
-      allContents
-        .filter((content) => content.type !== QuestionType.Text) // Exclude Text questions
-        .reduce((sum, content) => {
-          return sum + (content.score || 0);
-        }, 0) + (this.type !== QuestionType.Text ? this.score || 0 : 0); // Only add this content's score if it's not Text
-
-    // Update the form's total score
-    await Form.findByIdAndUpdate(this.formId, { totalscore: totalScore });
-  } catch (error) {
-    throw error;
-  }
-});
-
-//Pre-remove middleware to update form total score
-ContentSchema.pre("deleteOne", async function (next) {
-  try {
-    const Form = require("./Form.model").default;
-    const contentToDelete = await this.model.findOne(this.getQuery());
-
-    if (contentToDelete) {
-      const remainingContents = await Content.find({
-        formId: contentToDelete.formId,
-        _id: { $ne: contentToDelete._id },
-      });
-
-      // Calculate total score excluding Text questions
-      const totalScore = remainingContents
-        .filter((content) => content.type !== QuestionType.Text)
-        .reduce((sum, content) => {
-          return sum + (content.score || 0);
-        }, 0);
-
-      await Form.findByIdAndUpdate(contentToDelete.formId, {
-        totalscore: totalScore,
-      });
-    }
-  } catch (error) {
-    throw error;
-  }
-});
-
 //Indexes
 ContentSchema.index({ formId: 1, page: 1 });
 ContentSchema.index({ idx: 1 });

@@ -442,7 +442,7 @@ describe("FormResponse Controller Integration Test", () => {
     });
 
     describe("processFormSubmission - scoring condition questions", () => {
-      test("normal condition question score: scores both parent and child when answered correctly", async () => {
+      test("split score: a follow-up's points come out of the parent's, not on top of them", async () => {
         const parentId = new Types.ObjectId();
         const childId = new Types.ObjectId();
 
@@ -512,7 +512,7 @@ describe("FormResponse Controller Integration Test", () => {
         expect(res.status).toBe(200);
         expect(res.body.code).toBe(200);
         expect(res.body.data).toBeDefined();
-        expect(res.body.data.totalScore).toBe(20);
+        expect(res.body.data.totalScore).toBe(10);
         expect(res.body.data.isNonScore).toBe(false);
 
         // Verify database persistence in FormResponse
@@ -520,7 +520,7 @@ describe("FormResponse Controller Integration Test", () => {
           res.body.data.responseId,
         ).lean();
         expect(savedResponse).toBeDefined();
-        expect(savedResponse?.totalScore).toBe(20);
+        expect(savedResponse?.totalScore).toBe(10);
         expect(savedResponse?.responseset).toHaveLength(2);
 
         const parentResp = savedResponse?.responseset.find(
@@ -531,6 +531,9 @@ describe("FormResponse Controller Integration Test", () => {
         );
 
         expect(parentResp?.score).toBe(10);
+        // The follow-up holds all 10 points, so the parent's own part is 0
+        expect(parentResp?.splitScore).toBe(0);
+        expect(parentResp?.splitMaxScore).toBe(0);
         expect(parentResp?.scoringMethod).toBe(ScoringMethod.AUTO);
         expect(childResp?.score).toBe(10);
         expect(childResp?.scoringMethod).toBe(ScoringMethod.AUTO);
@@ -746,7 +749,7 @@ describe("FormResponse Controller Integration Test", () => {
         expect(savedResponse?.maxScore).toBe(20);
       });
 
-      test("condition question with incorrect answer receives 0 score", async () => {
+      test("split score: a wrong follow-up loses only its own points", async () => {
         const parentId = new Types.ObjectId();
         const childId = new Types.ObjectId();
 
@@ -770,7 +773,7 @@ describe("FormResponse Controller Integration Test", () => {
           _id: childId,
           formId: testQuizForm._id,
           qIdx: 1,
-          score: 10,
+          score: 4,
           answer: { _id: new Types.ObjectId(), answer: 1, isCorrect: true },
           parentcontent: {
             qId: parentId.toString(),
@@ -796,7 +799,7 @@ describe("FormResponse Controller Integration Test", () => {
           responseSet: [
             MockContentFactory.generateResponseSet({
               question: parentId.toString(),
-              response: 0, // correct (10 pts)
+              response: 0, // correct (10 pts, 6 of them its own)
             }),
             MockContentFactory.generateResponseSet({
               question: childId.toString(),
@@ -815,12 +818,12 @@ describe("FormResponse Controller Integration Test", () => {
 
         expect(res.status).toBe(200);
         expect(res.body.code).toBe(200);
-        expect(res.body.data.totalScore).toBe(10);
+        expect(res.body.data.totalScore).toBe(6);
 
         const savedResponse = await FormResponse.findById(
           res.body.data.responseId,
         ).lean();
-        expect(savedResponse?.totalScore).toBe(10);
+        expect(savedResponse?.totalScore).toBe(6);
 
         const childResp = savedResponse?.responseset.find(
           (r) => r.question.toString() === childId.toString(),

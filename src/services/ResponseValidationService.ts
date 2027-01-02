@@ -141,6 +141,11 @@ export class ResponseValidationService {
     userId: string,
     res: Response,
   ): Promise<any> {
+    if (!isValidObjectIdString(responseId)) {
+      res.status(400).json(ReturnCode(400, "Invalid response ID"));
+      return null;
+    }
+
     try {
       const response =
         await FormResponse.findById(responseId).populate("formId");

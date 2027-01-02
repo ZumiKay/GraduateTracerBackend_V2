@@ -1,6 +1,5 @@
-import { ObjectId, Types } from "mongoose";
+import { Types } from "mongoose";
 import Content, {
-  AnswerKey,
   ConditionalType,
   ContentType,
 } from "../model/Content.model";
@@ -51,12 +50,6 @@ export interface DeleteQuestionResult {
   // Page the question was on and that page's version after the delete
   page?: number;
   version?: number;
-}
-
-export interface SaveSolutionResult {
-  success: boolean;
-  statusCode?: StatusCode;
-  message?: string;
 }
 
 export class QuestionService {
@@ -216,7 +209,9 @@ export class QuestionService {
           )?.useChildScoreSum,
     );
 
-    if (isScoreChange || isBonusChange || !form?.totalscore) {
+    const isDeleted = deleteResult.deletedIds.length > 0;
+
+    if (isScoreChange || isBonusChange || isDeleted || !form?.totalscore) {
       const { totalscore, extraScore } =
         await this.calculateFormTotalScore(formId);
       await Form.updateOne(
@@ -313,7 +308,6 @@ export class QuestionService {
         { _id: formId },
         {
           $pull: { contentIds: id },
-          $inc: { totalscore: -(tobeDelete.score || 0) },
         },
       ),
     ];
@@ -336,6 +330,7 @@ export class QuestionService {
     }
 
     await Promise.all(operations);
+    await this.updateFormTotalScore(formId);
 
     // Content changed: stale copies of this page must not save over it
     if (typeof tobeDelete.page === "number") {
@@ -352,34 +347,6 @@ export class QuestionService {
   }
 
   /**
-   * Save Solution
-   */
-  public static async saveSolution(
-    data: Array<AnswerKey>,
-  ): Promise<SaveSolutionResult> {
-    if (!data || data.length === 0) {
-      return {
-        success: false,
-        statusCode: 400,
-        message: "No solution data provided",
-      };
-    }
-
-    // Save answer key
-    await Form.bulkWrite(
-      data.map((solution) => ({
-        updateOne: {
-          filter: { _id: solution._id },
-          update: { $set: { answer: solution } },
-          upsert: true,
-        },
-      })),
-    );
-
-    return { success: true, message: "Solution Saved" };
-  }
-
-  /**
    * Validates the request payload for SaveQuestion
    */
   public static validateSaveQuestionPayload(
@@ -389,6 +356,12 @@ export class QuestionService {
 
     if (!Array.isArray(data) || !formId || page === undefined) {
       return "Invalid request payload";
+    }
+
+    // page goes into database queries, so an object such as { $ne: null } must
+    // never get through as a query operator
+    if (!Number.isInteger(page) || page < 1) {
+      return "Invalid page number";
     }
 
     return null;
@@ -798,7 +771,7 @@ export class QuestionService {
 
     const toBeDeleted = await Content.find(
       { formId, page, _id: { $nin: idsToKeep } },
-      { _id: 1, score: 1, conditional: 1, qIdx: 1, parentcontent: 1 },
+      { _id: 1, conditional: 1, qIdx: 1 },
       { lean: true },
     );
 
@@ -813,11 +786,6 @@ export class QuestionService {
       .filter(Boolean);
     const allDeleteIds = [...deleteIds, ...conditionalIds];
 
-    // Calculate deleted score
-    const deletedScore = toBeDeleted
-      .filter((i) => !i.parentcontent)
-      .reduce((sum, { score = 0 }) => sum + score, 0);
-
     // Add delete operations
     operations.push(
       Content.deleteMany({ _id: { $in: allDeleteIds as never } }),
@@ -825,7 +793,6 @@ export class QuestionService {
         { _id: formId },
         {
           $pull: { contentIds: { $in: allDeleteIds } },
-          ...(deletedScore && { $inc: { totalscore: -deletedScore } }),
         },
       ),
       Content.updateMany(
@@ -1129,6 +1096,18 @@ export class QuestionService {
     }
 
     return { totalscore, extraScore };
+  }
+
+  /**
+   * Recalculates and saves the form's maximum score. Call it after removing
+   * questions: subtracting their scores goes wrong for follow-ups and bonus
+   * questions, which aren't part of the maximum.
+   */
+  public static async updateFormTotalScore(formId: string): Promise<void> {
+    await Form.updateOne(
+      { _id: formId },
+      await this.calculateFormTotalScore(formId),
+    );
   }
 }
 

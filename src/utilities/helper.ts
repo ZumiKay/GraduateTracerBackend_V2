@@ -1,14 +1,10 @@
 import Bcrypt from "bcrypt";
 import JWT from "jsonwebtoken";
 import {
-  ChoiceQuestionType,
   ContentTitle,
   ContentType,
   ParentContentType,
-  QuestionType,
-  RangeType,
 } from "../model/Content.model";
-import { ResponseSetType } from "../model/Response.model";
 
 import { Response } from "express";
 import { getSecret } from "./env";
@@ -194,15 +190,6 @@ export const hashedPassword = (pass: string) => {
   return hased;
 };
 
-export const RandomNumber = (length: number) => {
-  if (length < 1) throw new Error("Length must be a positive integer");
-
-  const min = Math.pow(10, length - 1); // Smallest number with 'length' digits
-  const max = Math.pow(10, length) - 1; // Largest number with 'length' digits
-
-  return Math.floor(Math.random() * (max - min + 1)) + min;
-};
-
 export const GenerateToken = (
   payload: Record<string, any>,
   expiresIn: number | string,
@@ -291,80 +278,6 @@ export const getDateByMinute = (min: number) => {
 export const FormatToGeneralDate = (date: Date) => {
   const d = new Date(date);
   return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
-};
-
-export const groupContentByParent = (data: Array<ContentType>) => {
-  if (!data.length) return [];
-
-  const childrenMap = new Map<string, Array<ContentType>>();
-
-  const processed = new Set<string>();
-
-  const result: Array<ContentType> = [];
-
-  //Extract Child
-  for (let i = 0; i < data.length; i++) {
-    const item = data[i];
-
-    if (!item._id) continue;
-
-    if (item.parentcontent?.qId) {
-      const parentId = item.parentcontent.qId;
-
-      if (!childrenMap.has(parentId)) {
-        childrenMap.set(parentId, []);
-      }
-
-      childrenMap.get(parentId)!.push(item);
-    }
-  }
-
-  const addWithChildren = (item: ContentType): void => {
-    if (!item._id || processed.has(item._id.toString())) return;
-
-    // Add the item itself
-    result.push(item);
-    processed.add(item._id.toString());
-
-    const children = childrenMap.get(item._id.toString());
-    if (children && children.length > 0) {
-      // Sort children by qIdx in ascending order (lower qIdx first)
-      children.sort((a, b) => {
-        const aIdx = a.qIdx || 0;
-        const bIdx = b.qIdx || 0;
-        return aIdx - bIdx; // Ascending order
-      });
-
-      for (const child of children) {
-        addWithChildren(child);
-      }
-    }
-  };
-
-  const topLevelItems = data.filter((item) => item._id && !item.parentcontent);
-
-  topLevelItems.sort((a, b) => {
-    const aIdx = a.qIdx || 0;
-    const bIdx = b.qIdx || 0;
-    return aIdx - bIdx; // Ascending order for top-level items
-  });
-
-  for (const item of topLevelItems) {
-    if (!processed.has(item._id?.toString()!)) {
-      addWithChildren(item);
-    }
-  }
-
-  //Others
-  for (let i = 0; i < data.length; i++) {
-    const item = data[i];
-
-    if (item._id && !processed.has(item._id.toString())) {
-      addWithChildren(item);
-    }
-  }
-
-  return result;
 };
 
 /**
@@ -552,70 +465,6 @@ export const AddQuestionNumbering = ({
       parentcontent: updatedParentContent as ParentContentType,
     };
   });
-};
-
-//Extract Answer Key Value
-export const GetAnswerKeyPairValue = (content: ResponseSetType) => {
-  const questionContent = content.question;
-  const questionType = (questionContent as ContentType).type;
-  const response = content.response;
-
-  if (
-    questionType !== QuestionType.CheckBox &&
-    questionType !== QuestionType.MultipleChoice &&
-    questionType !== QuestionType.Selection
-  ) {
-    return response;
-  }
-
-  const choices = questionContent[
-    questionType as never
-  ] as Array<ChoiceQuestionType>;
-  if (!choices || !Array.isArray(choices)) {
-    return { key: response, val: response };
-  }
-
-  if (questionType === QuestionType.CheckBox && Array.isArray(response)) {
-    const selectedChoices = choices
-      .filter((choice) => response.includes(choice.idx))
-      .map((choice) => choice.content);
-
-    return { key: response, val: selectedChoices };
-  }
-
-  const matchingChoice = choices.find((choice) => choice.idx === response);
-  const val = matchingChoice?.content ?? response;
-
-  return { key: response, val };
-};
-
-export const GetAnswerKeyForQuestion = (content: ContentType) => {
-  if (
-    content.type !== QuestionType.CheckBox &&
-    content.type !== QuestionType.MultipleChoice &&
-    content.type !== QuestionType.Selection
-  ) {
-    return content.answer;
-  }
-
-  if (content.type === QuestionType.CheckBox) {
-    const val = content.checkbox;
-    const answerkey = content.answer?.answer as Array<number>;
-
-    if (!answerkey || !Array.isArray(answerkey) || !val) return;
-
-    const result = val
-      .map((i) => {
-        if (answerkey.includes(i.idx)) {
-          return { key: i.idx, val: i.content };
-        }
-      })
-      .filter(Boolean);
-    return result;
-  }
-  return content[content.type]?.filter(
-    (i) => i.idx === content.answer?.answer,
-  )?.[0];
 };
 
 /**
@@ -1001,97 +850,5 @@ const processContentTitleInternal = (contentTitle: ContentTitle): string => {
         return contentTitle.text;
       }
       return "";
-  }
-};
-
-/**
- * Converts ISO date string to Unix timestamp (milliseconds)
- *
- * @param isoString - ISO 8601 date string
- * @returns Unix timestamp in milliseconds, or NaN if invalid
- *
- * @example
- * ```typescript
- * const timestamp = ISODateToNumber("2025-10-24T00:00:00.000Z");
- * console.log(timestamp); // 1729728000000
- * ```
- */
-const ISODateToNumber = (isoString: string): number => {
-  if (!isoString || typeof isoString !== "string") {
-    console.error("ISODateToNumber: Invalid input", isoString);
-    return NaN;
-  }
-
-  const timestamp = new Date(isoString).getTime();
-
-  if (isNaN(timestamp)) {
-    console.error("ISODateToNumber: Invalid ISO date string", isoString);
-  }
-
-  return timestamp;
-};
-
-/**
- * Validates if a range value has valid start and end values
- *
- * @param value - Range object with start and end properties
- * @param isDate - If true, treats values as ISO date strings; otherwise as numbers
- * @returns true if range is valid (start < end), false otherwise
- *
- */
-export const isRangeValueValid = (
-  value: RangeType<string | number>,
-  isDate?: boolean,
-): boolean => {
-  // Check if both start and end exist (0 is a valid value)
-  if (
-    value.start === null ||
-    value.start === undefined ||
-    value.end === null ||
-    value.end === undefined
-  ) {
-    console.warn("isRangeValueValid: Missing start or end value", value);
-    return false;
-  }
-
-  try {
-    let startValue: number;
-    let endValue: number;
-
-    if (isDate) {
-      // Handle date ranges
-      startValue = ISODateToNumber(value.start as string);
-      endValue = ISODateToNumber(value.end as string);
-
-      if (isNaN(startValue) || isNaN(endValue)) {
-        console.error("isRangeValueValid: Invalid date string(s)", value);
-        return false;
-      }
-    } else {
-      // Handle number ranges
-      startValue =
-        typeof value.start === "string" ? parseFloat(value.start) : value.start;
-      endValue =
-        typeof value.end === "string" ? parseFloat(value.end) : value.end;
-
-      if (isNaN(startValue) || isNaN(endValue)) {
-        console.error("isRangeValueValid: Invalid number value(s)", value);
-        return false;
-      }
-    }
-
-    const isValid = startValue <= endValue;
-
-    if (!isValid) {
-      console.warn("isRangeValueValid: Start value is greater than end value", {
-        start: startValue,
-        end: endValue,
-      });
-    }
-
-    return isValid;
-  } catch (error) {
-    console.error("isRangeValueValid: Error validating range", error, value);
-    return false;
   }
 };

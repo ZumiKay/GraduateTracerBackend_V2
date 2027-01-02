@@ -329,11 +329,13 @@ describe("Form Controller Unit Tests", () => {
       ];
 
       (Form.findById as jest.Mock).mockResolvedValue(mockForm);
-      (Content.find as jest.Mock).mockReturnValue({
+      (Content.find as jest.Mock).mockReturnValueOnce({
         select: jest.fn().mockReturnValue({
           lean: jest.fn().mockResolvedValue(mockQuestions),
         }),
       });
+      // Questions left after the delete, read to recalculate the maximum score
+      (Content.find as jest.Mock).mockResolvedValueOnce([{ score: 5 }]);
       (Form.updateOne as jest.Mock).mockResolvedValue({});
       (Content.deleteMany as jest.Mock).mockResolvedValue({});
       (Content.updateMany as jest.Mock).mockResolvedValue({});
@@ -363,6 +365,11 @@ describe("Form Controller Unit Tests", () => {
         {
           $inc: { page: -1 },
         },
+      );
+
+      expect(Form.updateOne).toHaveBeenLastCalledWith(
+        { _id: formId },
+        { totalscore: 5, extraScore: 0 },
       );
     });
   });

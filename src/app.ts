@@ -8,7 +8,7 @@ import UserRoute from "./router/user.route";
 import ResponseRouter from "./router/response.route";
 import NotificationRouter from "./router/notification.route";
 import cookieparser from "cookie-parser";
-import { rateLimit } from "express-rate-limit";
+import { plainCookiesOnly } from "./middleware/PlainCookies.middleware";
 import { isProduction } from "./utilities/env";
 
 dotenv.config();
@@ -19,7 +19,10 @@ const app = express();
 // is the visitor and not a proxy. Default 1; behind Vercel rewrites to
 // Render there is one more hop.
 const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY ?? "", 10);
-app.set("trust proxy", Number.isInteger(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1);
+app.set(
+  "trust proxy",
+  Number.isInteger(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1,
+);
 
 // CORS configuration supporting local dev, multiple origins, and ngrok tunnels
 const getAllowedOrigins = (): string[] => {
@@ -54,7 +57,9 @@ export const isOriginAllowed = (origin: string): boolean => {
     // Allow any ngrok domain (.app, .dev, .io, or containing 'ngrok')
     if (
       /ngrok/i.test(normalizedOrigin) ||
-      /^https?:\/\/([a-zA-Z0-9-]+\.)*ngrok(-free)?\.(app|dev|io)(:\d+)?$/i.test(normalizedOrigin)
+      /^https?:\/\/([a-zA-Z0-9-]+\.)*ngrok(-free)?\.(app|dev|io)(:\d+)?$/i.test(
+        normalizedOrigin,
+      )
     ) {
       return true;
     }
@@ -105,16 +110,11 @@ app.use((req: Request, res: Response, next) => {
   next();
 });
 
-// Limiter
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  limit: 100,
-});
-
 // Middleware
 app.use(express.json());
 app.use(express.text());
 app.use(cookieparser());
+app.use(plainCookiesOnly);
 
 app.use(
   helmet({
@@ -139,8 +139,8 @@ app.get("/health", (req: Request, res: Response) => {
   });
 });
 
-app.get("/", (req: Request, res: Response) => {
-  res.send("Hello, TypeScript with Express!");
-});
+//app.get("/", (req: Request, res: Response) => {
+//  res.send("Hello, TypeScript with Express!");
+//});
 
 export default app;

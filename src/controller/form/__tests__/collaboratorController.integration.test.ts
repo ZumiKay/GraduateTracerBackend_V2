@@ -150,6 +150,39 @@ describe("Collaborator Controller Integration Tests", () => {
       );
     });
 
+    test.each([CollaboratorType.editor, CollaboratorType.owner])(
+      "resending an invitation keeps the %s role",
+      async (role) => {
+        const cookie = [`${testEnv.ACCESS_TOKEN_COOKIE}=${ownerToken}`];
+        await Request(app)
+          .post(`${baseURL}/addformowner`)
+          .set("Cookie", cookie)
+          .send({
+            formId: testForm.id,
+            email: collaboratorUser.email,
+            role,
+            action: "add",
+          });
+        const form = await Form.findById(testForm._id).lean();
+        const makeLink = jest.spyOn(
+          FormLinkService.prototype,
+          "generateInviteLink",
+        );
+
+        const res = await Request(app)
+          .post(`${baseURL}/resendpending`)
+          .set("Cookie", cookie)
+          .send({
+            formId: testForm.id,
+            pendingId: form?.pendingCollarborators[0]._id.toString(),
+          });
+
+        expect(res.status).toBe(200);
+        expect(makeLink.mock.calls[0][0]).toMatchObject({ role });
+        makeLink.mockRestore();
+      },
+    );
+
     test("status 400 if target user is already a collaborator with that role", async () => {
       // Add collaborator to editors in DB
       await Form.findByIdAndUpdate(testForm._id, {

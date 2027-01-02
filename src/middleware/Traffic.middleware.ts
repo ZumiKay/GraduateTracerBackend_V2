@@ -1,4 +1,3 @@
-import { NextFunction, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 
 class TrafficControl {
@@ -41,6 +40,19 @@ class TrafficControl {
     skipSuccessfulRequests: true,
   });
 
+  // Session removal codes have 6 digits: limit wrong guesses
+  public SessionRemovalRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 20,
+    message: {
+      code: 429,
+      message: "Too many attempts, please try again later",
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+  });
+
   // "Send me a copy" emails after submitting a form
   public ResponseCopyRateLimit = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
@@ -65,10 +77,6 @@ class TrafficControl {
     standardHeaders: true,
     legacyHeaders: false,
   });
-
-  public Ratelimit = (req: Request, res: Response, next: NextFunction) => {
-    return this.LoginRateLimit(req, res, next);
-  };
 }
 
 export default new TrafficControl();

@@ -117,27 +117,6 @@ export class RespondentTrackingService {
     };
   }
 
-  static isTrackingReliable(trackingData: TrackingData): boolean {
-    return (
-      trackingData.fingerprintStrength >= 60 &&
-      trackingData.ip !== "unknown" &&
-      trackingData.ip.length > 0
-    );
-  }
-
-  static getTrackingDescription(result: RespondentTrackingResult): string {
-    switch (result.trackingMethod) {
-      case "fingerprint":
-        return `Response detected using browser fingerprint (strength: ${result.fingerprintStrength}%)`;
-      case "ip":
-        return `Response detected using IP address: ${result.ipAddress}`;
-      case "none":
-        return "No previous response detected";
-      default:
-        return "Unknown tracking method";
-    }
-  }
-
   static createSubmissionWithTracking(
     baseData: Partial<FormResponseType>,
     req: Request,

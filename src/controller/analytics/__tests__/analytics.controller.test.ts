@@ -46,8 +46,34 @@ describe("Analytics Controller Unit Tests", () => {
       expect(mockStatus).toHaveBeenCalledWith(400);
     });
 
+    beforeEach(() => {
+      (
+        ResponseValidationService.validateFormAccess as jest.Mock
+      ).mockResolvedValue({ _id: validFormId });
+    });
+
+    test("returns no data when the user can't access the form", async () => {
+      mockReq = {
+        user: { sub: validUserId, role: ROLE.USER },
+        query: { formId: validFormId },
+      };
+      (
+        ResponseValidationService.validateFormAccess as jest.Mock
+      ).mockResolvedValue(null);
+
+      await analyticsController.GetFormOverviewPerformance(
+        mockReq as CustomRequest,
+        mockRes as Response,
+      );
+
+      expect(
+        FormOverViewAnalyticsService.getFormAnalytics,
+      ).not.toHaveBeenCalled();
+    });
+
     test("returns 200 with overview data on valid request", async () => {
       mockReq = {
+        user: { sub: validUserId, role: ROLE.USER },
         query: { formId: validFormId, period: "30d" },
       };
 
@@ -76,6 +102,7 @@ describe("Analytics Controller Unit Tests", () => {
 
     test("returns 500 when service throws an error", async () => {
       mockReq = {
+        user: { sub: validUserId, role: ROLE.USER },
         query: { formId: validFormId },
       };
 

@@ -50,6 +50,8 @@ export async function GetUserProfile(req: CustomRequest, res: Response) {
     return res.status(500).json(ReturnCode(500));
   }
 }
+const isEmail = (value: unknown): value is string =>
+  typeof value === "string" && z.email().safeParse(value).success;
 
 export async function RegisterUser(req: Request, res: Response) {
   // Only these fields: anything else in the body (role, code, _id) is ignored
@@ -90,9 +92,6 @@ interface EditUser {
   password?: unknown;
   newpassword?: unknown;
 }
-
-const isEmail = (value: unknown): value is string =>
-  typeof value === "string" && z.string().email().safeParse(value).success;
 
 export async function EditUser(req: CustomRequest, res: Response) {
   const edituserdata = req.body as EditUser;
@@ -248,11 +247,12 @@ export async function DeleteUser(req: CustomRequest, res: Response) {
     typeof req.body === "string" ? req.body : req.body?._id || req.body?.id;
 
   try {
-    if (!targetId)
+    // Plain string only: an object here could become a query operator
+    if (!targetId || typeof targetId !== "string")
       return res.status(400).json(ReturnCode(400, "User ID is required"));
 
     if (
-      currentUser.sub !== targetId.toString() &&
+      currentUser.sub !== targetId &&
       currentUser.role !== ROLE.ADMIN
     ) {
       return res

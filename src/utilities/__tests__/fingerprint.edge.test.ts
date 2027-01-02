@@ -85,38 +85,6 @@ describe("FingerprintService Edge & Proxy Tests", () => {
   });
 
   describe("validateFingerprint & getFingerprintStrength", () => {
-    test("validates complete fingerprint as valid with high strength score", () => {
-      const strongFingerprint = {
-        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
-        acceptLanguage: "en-US,en;q=0.9",
-        acceptEncoding: "gzip, deflate, br",
-        screen: "1920x1080",
-        timezone: "America/New_York",
-        platform: "MacIntel",
-      };
-
-      const isValid = FingerprintService.validateFingerprint(strongFingerprint);
-      const strength =
-        FingerprintService.getFingerprintStrength(strongFingerprint);
-
-      expect(isValid).toBe(true);
-      expect(strength).toBe(100); // 30 + 15 + 10 + 20 + 15 + 10 = 100
-    });
-
-    test("marks weak/empty fingerprint as invalid with low strength score", () => {
-      const weakFingerprint = {
-        userAgent: "curl/7.68", // length <= 10
-        acceptLanguage: "",
-        acceptEncoding: "",
-      };
-
-      const isValid = FingerprintService.validateFingerprint(weakFingerprint);
-      const strength =
-        FingerprintService.getFingerprintStrength(weakFingerprint);
-
-      expect(isValid).toBe(false);
-      expect(strength).toBe(0);
-    });
 
     test("produces consistent deterministic SHA-256 hash", () => {
       const fpData = {

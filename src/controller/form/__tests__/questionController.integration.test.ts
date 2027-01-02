@@ -360,6 +360,97 @@ describe("Question Controller Integration Tests", () => {
       expect(stale.body.data.version).toBe(2);
     });
 
+    describe("the form's maximum score after a deletion", () => {
+      const totals = async () => {
+        const form = await Form.findById(testForm._id).lean();
+        return { totalscore: form?.totalscore, extraScore: form?.extraScore };
+      };
+      const ids = () => [new Types.ObjectId(), new Types.ObjectId()];
+
+      // Page 1: a parent worth 10 with a follow-up worth 10 (counted inside the
+      // parent), a question worth 5 and a bonus question worth 3.
+      // Page 2: a question worth 7. The maximum is 10 + 5 + 7 = 22, bonus 3.
+      const seed = async () => {
+        const [parentId, childId] = ids();
+        const [otherId, bonusId] = ids();
+        const base = { formId: testForm._id, page: 1 };
+        await Content.insertMany([
+          question({
+            ...base,
+            _id: parentId,
+            qIdx: 1,
+            score: 10,
+            conditional: [
+              { _id: new Types.ObjectId(), key: 0, contentId: childId },
+            ],
+          }),
+          question({
+            ...base,
+            _id: childId,
+            qIdx: 2,
+            score: 10,
+            parentcontent: { qId: parentId.toString(), qIdx: 1, optIdx: 0 },
+          }),
+          question({ ...base, _id: otherId, qIdx: 3, score: 5 }),
+          question({
+            ...base,
+            _id: bonusId,
+            qIdx: 4,
+            score: 3,
+            isBonusScore: true,
+          }),
+          question({ ...base, page: 2, qIdx: 1, score: 7 }),
+        ] as never);
+        await Form.updateOne(
+          { _id: testForm._id },
+          { totalscore: 22, extraScore: 3, totalpage: 2 },
+        );
+        return { childId, otherId, bonusId };
+      };
+
+      const deleteContent = (id: Types.ObjectId) =>
+        Request(app)
+          .delete(`${baseURL}/deletecontent`)
+          .set("Cookie", auth(ownerToken))
+          .send({ id: id.toString(), formId: testForm.id });
+
+      test("deleting a question leaves follow-ups out of the maximum", async () => {
+        const { otherId } = await seed();
+        expect((await deleteContent(otherId)).status).toBe(200);
+        expect(await totals()).toEqual({ totalscore: 17, extraScore: 3 });
+      });
+
+      test("deleting a follow-up doesn't lower the maximum", async () => {
+        const { childId } = await seed();
+        expect((await deleteContent(childId)).status).toBe(200);
+        expect(await totals()).toEqual({ totalscore: 22, extraScore: 3 });
+      });
+
+      test("removing a bonus question by saving the page only lowers the bonus", async () => {
+        const { bonusId } = await seed();
+        const kept = await Content.find({
+          formId: testForm._id,
+          page: 1,
+          _id: { $ne: bonusId },
+        }).lean();
+        const res = await save(ownerToken, {
+          data: JSON.parse(JSON.stringify(kept)),
+        });
+        expect(res.status).toBe(200);
+        expect(await totals()).toEqual({ totalscore: 22, extraScore: 0 });
+      });
+
+      test("deleting a page removes its questions from the maximum", async () => {
+        await seed();
+        const res = await Request(app)
+          .put(`${baseURL}/modifypage`)
+          .set("Cookie", auth(ownerToken))
+          .send({ ty: "delete", formId: testForm.id, deletepage: 2 });
+        expect(res.status).toBe(200);
+        expect(await totals()).toEqual({ totalscore: 15, extraScore: 3 });
+      });
+    });
+
     test("a client that sends no version is still accepted", async () => {
       const res = await save(ownerToken, { data: [question()] });
 

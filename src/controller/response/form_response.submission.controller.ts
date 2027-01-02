@@ -4,7 +4,6 @@ import {
   ReturnCode,
   SendResponse,
 } from "../../utilities/helper";
-import Zod from "zod";
 import { Types } from "mongoose";
 import Form, { FormType, TypeForm } from "../../model/Form.model";
 import {
@@ -42,13 +41,6 @@ export interface SubmitResponseBodyType {
 }
 
 export class FormResponseSubmissionController {
-  static publicSubmitValidate = Zod.object({
-    body: Zod.object({
-      formId: Zod.string().min(1, "Form is required"),
-      respondentEmail: Zod.email().optional(),
-      respondentName: Zod.string().optional(),
-    }),
-  });
 
   public SubmitFormResponse = async (req: CustomRequest, res: Response) => {
     const submissionId = `submission_${Date.now()}_${Math.random()
@@ -302,25 +294,6 @@ export class FormResponseSubmissionController {
       message: errors.length > 0 ? "Validation failed" : "Validation passed",
       errors,
     };
-  }
-
-  public async GetInititalFormData(formId: string, res: Response) {
-    if (!formId) return res.status(400).json(ReturnCode(400));
-
-    try {
-      const formdata = await Form.findById(formId)
-        .select("_id setting.acceptResponses")
-        .exec();
-
-      if (!formdata) {
-        return res.status(404).json(ReturnCode(404));
-      }
-
-      return res.status(200).json({ data: formdata });
-    } catch (error) {
-      console.log("Get Initial Formdata", error);
-      return res.status(500).json(ReturnCode(500));
-    }
   }
 
   public GetPublicFormData = async (req: CustomRequest, res: Response) => {

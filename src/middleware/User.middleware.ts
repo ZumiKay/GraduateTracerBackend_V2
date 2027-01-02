@@ -1,4 +1,4 @@
-import { NextFunction, RequestHandler, Response } from "express";
+import { NextFunction, Response } from "express";
 import { CustomRequest, UserToken } from "../types/customType";
 import { ReturnCode } from "../utilities/helper";
 import JWT, { JsonWebTokenError } from "jsonwebtoken";
@@ -34,11 +34,6 @@ interface VerifiedTokenResult {
   isExpired: boolean;
   data?: TokenPayload;
 }
-
-const TOKEN_CONFIG = {
-  ACCESS_TOKEN_EXPIRY: "30m",
-  ACCESS_TOKEN_EXPIRY_MINUTES: 30,
-} as const;
 
 const ERROR_MESSAGES = {
   NO_ACCESS_TOKEN: "No access token provided",

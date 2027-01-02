@@ -30,8 +30,8 @@ jest.mock("../../../middleware/Traffic.middleware", () => ({
     ApiRateLimit: (req: any, res: any, next: any) => next(),
     PasswordResetRateLimit: (req: any, res: any, next: any) => next(),
     RespondentLoginRateLimit: (req: any, res: any, next: any) => next(),
+    SessionRemovalRateLimit: (req: any, res: any, next: any) => next(),
     ResponseCopyRateLimit: (req: any, res: any, next: any) => next(),
-    Ratelimit: (req: any, res: any, next: any) => next(),
   },
 }));
 
@@ -204,6 +204,27 @@ describe("Authentications Route", () => {
   });
 
   describe("/checksession", () => {
+    test("ignores a cookie crafted to become a query operator", async () => {
+      const crafted = encodeURIComponent('j:{"$ne":null}');
+      const cookie = [`${process.env.REFRESH_TOKEN_COOKIE}=${crafted}`];
+
+      const session = await Request(app)
+        .get(process.env.API_BASEURL + "/checksession")
+        .set("Cookie", cookie);
+      const logout = await Request(app)
+        .delete(process.env.API_BASEURL + "/logout")
+        .set("Cookie", cookie);
+      const refresh = await Request(app)
+        .post(process.env.API_BASEURL + "/refreshtoken")
+        .set("Cookie", cookie);
+
+      expect(session.body.data.isAuthenticated).toBe(false);
+      expect(logout.status).toBe(204);
+      expect(refresh.status).toBe(401);
+      expect(Usersession.findOne).not.toHaveBeenCalled();
+      expect(Usersession.deleteOne).not.toHaveBeenCalled();
+    });
+
     test("200 status when valid session exists in database", async () => {
       const refreshToken = "valid_refresh_token";
       const expireDate = getDateByNumDay(7);

@@ -3,6 +3,7 @@ import { ReturnCode } from "../../utilities/helper";
 import Form, { FormType } from "../../model/Form.model";
 import { CustomRequest } from "../../types/customType";
 import { Types } from "mongoose";
+import QuestionService from "../../services/Question.Service";
 import Content from "../../model/Content.model";
 import {
   hasFormAccess,
@@ -167,7 +168,10 @@ export async function PageHandler(req: CustomRequest, res: Response) {
     return res.status(400).json(ReturnCode(400, "Missing operation type"));
   }
 
-  if (ty === "delete" && (deletepage === undefined || isNaN(deletepage))) {
+  if (
+    ty === "delete" &&
+    (!Number.isInteger(deletepage) || (deletepage as number) < 1)
+  ) {
     return res
       .status(400)
       .json(ReturnCode(400, "Valid page number required for delete"));
@@ -222,6 +226,8 @@ export async function PageHandler(req: CustomRequest, res: Response) {
           $inc: { page: -1 },
         },
       );
+
+      await QuestionService.updateFormTotalScore(formId);
     }
 
     // Live refresh: other open editors must re-read the form's pages

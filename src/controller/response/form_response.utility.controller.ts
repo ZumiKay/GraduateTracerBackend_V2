@@ -12,7 +12,7 @@ import FormResponse, {
 } from "../../model/Response.model";
 import { ContentType, QuestionType } from "../../model/Content.model";
 import { ResponseValidationService } from "../../services/ResponseValidationService";
-import { hasFormAccess } from "../../utilities/formHelpers";
+import { hasFormAccess, isValidObjectIdString } from "../../utilities/formHelpers";
 import { getResponseDisplayName } from "../../utilities/respondentUtils";
 import { CustomRequest } from "../../types/customType";
 import { generateResponseHTML } from "../../utilities/EmailTemplate/SendResponseEmail";
@@ -80,6 +80,9 @@ export class FormResponseUtilityController {
       const { formId } = req.body;
       if (!formId) {
         return res.status(400).json(ReturnCode(400, "Form ID is required"));
+      }
+      if (!isValidObjectIdString(formId)) {
+        return res.status(400).json(ReturnCode(400, "Invalid form ID"));
       }
 
       const form = await Form.findById(formId).select(

@@ -8,6 +8,7 @@ import {
   ReturnCode,
   SendResponse,
 } from "../../utilities/helper";
+import crypto from "crypto";
 import { z } from "zod";
 import JWT, { JwtPayload } from "jsonwebtoken";
 import Formsession, {
@@ -46,12 +47,6 @@ export default class FormsessionService {
     password: z.string().optional(),
     isGuest: z.boolean().optional(),
     existed: z.string().optional(),
-  });
-
-  private static readonly sendEmailSchema = z.object({
-    respondentEmail: z.email(),
-    removeCode: z.string().min(1),
-    formId: z.string().optional(),
   });
 
   public static async GenerateUniqueSessionId({
@@ -884,8 +879,8 @@ export default class FormsessionService {
     maxAttempts?: number;
   }): Promise<number> => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      // Generate 6-digit codes with better distribution
-      const removeCode = Math.floor(100000 + Math.random() * 900000);
+      // The code takes over a session, so it must not be predictable
+      const removeCode = crypto.randomInt(100000, 1000000);
 
       const existingCode = await formsession.exists({
         removeCode: String(removeCode),
@@ -896,9 +891,7 @@ export default class FormsessionService {
       }
     }
 
-    // Fallback with timestamp-based uniqueness
-    const timestampCode = Math.floor(Date.now() % 900000) + 100000;
-    return timestampCode;
+    throw new Error("Could not generate a unique session removal code");
   };
 
   private static SendRemovalEmail = async ({
@@ -941,42 +934,6 @@ export default class FormsessionService {
         success: false,
         message: `Failed to send removal email: ${error.message}`,
       };
-    }
-  };
-
-  public static SendRemovalEmailEndpoint = async (
-    req: CustomRequest,
-    res: Response,
-  ) => {
-    const { respondentEmail, removeCode, formId } = req.body;
-
-    const validationResult = this.sendEmailSchema.safeParse(req.body);
-    if (!validationResult.success) {
-      return res.status(400).json({
-        ...ReturnCode(400, "Invalid request parameters"),
-        errors: validationResult.error.issues,
-      });
-    }
-
-    try {
-      const result = await this.SendRemovalEmail({
-        respondentEmail,
-        removeCode,
-        formId,
-      });
-
-      if (result.success) {
-        return res.status(200).json({
-          ...ReturnCode(200, "Removal email sent successfully"),
-        });
-      } else {
-        return res.status(500).json({
-          ...ReturnCode(500, result.message),
-        });
-      }
-    } catch (error) {
-      console.error("SendRemovalEmailEndpoint error:", error);
-      return res.status(500).json(ReturnCode(500));
     }
   };
 }

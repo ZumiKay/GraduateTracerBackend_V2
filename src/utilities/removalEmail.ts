@@ -287,50 +287,6 @@ export const sendRemovalLinkEmail = async (
   }
 };
 
-/**
- * Send bulk removal link emails to multiple respondents
- * @param recipients - Array of recipient objects with email and removeCode
- * @param formTitle - Title of the form (optional)
- * @param baseUrl - Base URL of your application
- * @returns Promise with results for each email sent
- */
-export const sendBulkRemovalEmails = async (
-  recipients: Array<{ email: string; removeCode: string }>,
-  formId: string,
-  formTitle?: string,
-  baseUrl?: string
-): Promise<Array<{ email: string; success: boolean; message: string }>> => {
-  const results: Array<{ email: string; success: boolean; message: string }> =
-    [];
-
-  for (const recipient of recipients) {
-    try {
-      const result = await sendRemovalLinkEmail(
-        recipient.email,
-        recipient.removeCode,
-        formId,
-        formTitle,
-        baseUrl
-      );
-
-      results.push({
-        email: recipient.email,
-        success: result.success,
-        message: result.message,
-      });
-    } catch (error: any) {
-      results.push({
-        email: recipient.email,
-        success: false,
-        message: `Failed to send email: ${error.message}`,
-      });
-    }
-  }
-
-  return results;
-};
-
 export default {
   sendRemovalLinkEmail,
-  sendBulkRemovalEmails,
 };

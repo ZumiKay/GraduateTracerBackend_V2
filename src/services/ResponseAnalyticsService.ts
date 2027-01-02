@@ -341,8 +341,6 @@ export class FormOverViewAnalyticsService {
 
     return csvRows.join("\n");
   }
-
-  static async getResponseStatusSummary() {}
 }
 
 export { FormOverViewAnalyticsService as ResponseAnalyticsService };

@@ -225,24 +225,4 @@ export default class FormsessionMiddleware {
       return res.status(500).json(RESPONSES.internalServerError());
     }
   };
-  public static VerifyUserRespondentLogin = async (
-    req: CustomRequest,
-    res: Response,
-    next: NextFunction,
-  ) => {
-    if (!process.env.REFRESH_TOKEN_COOKIE)
-      return res.status(500).json(RESPONSES.missingRefreshTokenConfig());
-
-    const existCookie = req.cookies[process.env.REFRESH_TOKEN_COOKIE];
-    try {
-      if (!existCookie) {
-        return next();
-      }
-
-      await UserMiddleware.VerifyRefreshToken(req, res, next);
-    } catch (error) {
-      console.error("Verify User Response Login error:", error);
-      return res.status(500).json(RESPONSES.internalServerError());
-    }
-  };
 }

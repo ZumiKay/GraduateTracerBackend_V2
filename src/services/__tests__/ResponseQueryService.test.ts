@@ -508,23 +508,6 @@ describe("ResponseQueryService", () => {
     });
   });
 
-  describe("getGuestResponses", () => {
-    test("should find guest responses with userId null", async () => {
-      const mockGuestResponses = [{ _id: responseId1, userId: null, formId }];
-      (FormResponse.find as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue(mockGuestResponses),
-      });
-
-      const result = await ResponseQueryService.getGuestResponses(formIdStr);
-
-      expect(FormResponse.find).toHaveBeenCalledWith({
-        formId: formIdStr,
-        userId: null,
-      });
-      expect(result).toEqual(mockGuestResponses);
-    });
-  });
-
   describe("getPublicFormData", () => {
     const mockForm = {
       _id: formId,
@@ -836,7 +819,7 @@ describe("ResponseQueryService", () => {
 
   describe("GetResponseById", () => {
     test("should return null if response is not found", async () => {
-      (FormResponse.findById as jest.Mock).mockReturnValue({
+      (FormResponse.findOne as jest.Mock).mockReturnValue({
         select: jest.fn().mockReturnValue({
           lean: jest.fn().mockResolvedValue(null),
         }),
@@ -873,7 +856,7 @@ describe("ResponseQueryService", () => {
         },
       ];
 
-      (FormResponse.findById as jest.Mock).mockReturnValue({
+      (FormResponse.findOne as jest.Mock).mockReturnValue({
         select: jest.fn().mockReturnValue({
           lean: jest.fn().mockResolvedValue(mockResponse),
         }),
@@ -910,7 +893,7 @@ describe("ResponseQueryService", () => {
         responseset: [],
       };
 
-      (FormResponse.findById as jest.Mock).mockReturnValue({
+      (FormResponse.findOne as jest.Mock).mockReturnValue({
         select: jest.fn().mockReturnValue({
           lean: jest.fn().mockResolvedValue(mockResponse),
         }),

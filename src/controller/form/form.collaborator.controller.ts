@@ -7,7 +7,6 @@ import User, { UserType } from "../../model/User.model";
 import {
   isValidObjectIdString,
   isPrimaryOwner,
-  verifyRole,
   validateAccess,
   validateFormRequest,
 } from "../../utilities/formHelpers";
@@ -54,6 +53,10 @@ export const ManageFormCollaborator = async (
 
     if (!email || (action === "remove" ? false : !role) || !action || !formId)
       return res.status(400).json(ReturnCode(400, "Missing required fields"));
+
+    // Plain string only: an object here could become a query operator
+    if (typeof email !== "string")
+      return res.status(400).json(ReturnCode(400, "Invalid email"));
 
     if (
       (action === "add" &&
@@ -162,6 +165,7 @@ export const ManageFormCollaborator = async (
               $set: {
                 "pendingCollarborators.$.code": inviteCode,
                 "pendingCollarborators.$.expireIn": expireIn,
+                "pendingCollarborators.$.role": role,
               },
             },
           );
@@ -174,6 +178,7 @@ export const ManageFormCollaborator = async (
                 code: inviteCode,
                 expireIn,
                 user: collaboratorId,
+                role,
               },
             },
           });
@@ -907,7 +912,9 @@ export async function ResendPendingInvitation(
     }
 
     const expiresInHours = 24;
-    const role = CollaboratorType.owner; // Default to owner, could be stored in pending
+    // Invitations created before the role was stored fall back to the role
+    // with the least access
+    const role = pendingCollaborator.role ?? CollaboratorType.editor;
     const generatedInviteLink = FormService.generateInviteLink(
       {
         inviteCode: newInviteCode,

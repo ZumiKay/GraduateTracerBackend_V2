@@ -51,6 +51,7 @@ export interface PendingCollarboratorsType {
   expireIn: number;
   user: Types.ObjectId | UserType;
   code: string;
+  role?: CollaboratorType.owner | CollaboratorType.editor;
 }
 
 export interface PendingOwnershipTransferType {
@@ -153,6 +154,11 @@ const FormCollarboratorPendingSchema = new Schema<PendingCollarboratorsType>({
     type: Schema.Types.ObjectId,
     ref: "User",
     required: true,
+  },
+  role: {
+    type: String,
+    enum: [CollaboratorType.owner, CollaboratorType.editor],
+    required: false,
   },
 });
 
