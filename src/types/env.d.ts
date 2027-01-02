@@ -2,14 +2,17 @@ declare namespace NodeJS {
   interface ProcessEnv {
     PORT?: string;
     DATABASE_URL: string;
-    NODE_ENV?: "DEV" | "PROD" | "TEST";
+    /** "PROD" and "production" both mean production (see utilities/env.ts) */
+    NODE_ENV?: "DEV" | "PROD" | "TEST" | "production";
     ADMIN_EMAIL: string;
     ADMIN_KEY: string;
     EMAIL_APP_PASSWORD: string;
     JWT_SECRET: string;
     REFRESH_TOKEN_COOKIE: string;
     ACCESS_TOKEN_COOKIE: string;
-    RECAPCHA_SECRETKEY: string;
+    TURNSTILE_SECRET?: string;
+    /** Comma-separated hostnames allowed for Turnstile tokens (defaults to FRONTEND_URL) */
+    TURNSTILE_HOSTNAMES?: string;
     LOGIN_ATTEMPT: string;
     RESPONDENT_COOKIE: string;
     ACCESS_RESPONDENT_COOKIE: string;
@@ -27,6 +30,13 @@ declare namespace NodeJS {
     INVITE_LINK_SECRET: string;
     RSA_PUBLIC_KEY: string;
     RSA_PRIVATE_KEY: string;
+    API_BASEURL: string;
+    // Ngrok & Cross-Site settings
+    USE_NGROK?: string;
+    ALLOW_NGROK?: string;
+    COOKIE_SAMESITE?: "lax" | "strict" | "none";
+    COOKIE_SECURE?: string;
+    TRUST_PROXY?: string;
     [key: string]: string | undefined; // Optional: For additional dynamic environment variables
   }
 }

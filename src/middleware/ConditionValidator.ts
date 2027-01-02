@@ -170,49 +170,6 @@ export class ConditionQuestionValidator {
       return res.status(500).json(ReturnCode(500, "Internal server error"));
     }
   };
-
-  /**
-   * Middleware specifically for handling condition creation
-   */
-  static validateConditionCreationMiddleware = (
-    req: ConditionValidationRequest,
-    res: Response,
-    next: NextFunction,
-  ): Response | void => {
-    try {
-      const { content, key, newContent } = req.body;
-
-      if (!content || !content._id) {
-        return res
-          .status(400)
-          .json(
-            ReturnCode(
-              400,
-              "Parent content ID is required for condition creation",
-            ),
-          );
-      }
-
-      if (key === undefined || key === null) {
-        return res
-          .status(400)
-          .json(ReturnCode(400, "Condition key is required"));
-      }
-
-      if (!newContent) {
-        return res
-          .status(400)
-          .json(
-            ReturnCode(400, "New content is required for condition creation"),
-          );
-      }
-
-      next();
-    } catch (error) {
-      console.error("Condition creation validation middleware error:", error);
-      return res.status(500).json(ReturnCode(500, "Internal server error"));
-    }
-  };
 }
 
 export default ConditionQuestionValidator;

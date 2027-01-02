@@ -7,7 +7,6 @@ import User, { UserType } from "../../model/User.model";
 import {
   isValidObjectIdString,
   isPrimaryOwner,
-  verifyRole,
   validateAccess,
   validateFormRequest,
 } from "../../utilities/formHelpers";
@@ -54,6 +53,10 @@ export const ManageFormCollaborator = async (
 
     if (!email || (action === "remove" ? false : !role) || !action || !formId)
       return res.status(400).json(ReturnCode(400, "Missing required fields"));
+
+    // Plain string only: an object here could become a query operator
+    if (typeof email !== "string")
+      return res.status(400).json(ReturnCode(400, "Invalid email"));
 
     if (
       (action === "add" &&
@@ -162,6 +165,7 @@ export const ManageFormCollaborator = async (
               $set: {
                 "pendingCollarborators.$.code": inviteCode,
                 "pendingCollarborators.$.expireIn": expireIn,
+                "pendingCollarborators.$.role": role,
               },
             },
           );
@@ -174,6 +178,7 @@ export const ManageFormCollaborator = async (
                 code: inviteCode,
                 expireIn,
                 user: collaboratorId,
+                role,
               },
             },
           });
@@ -375,17 +380,17 @@ export async function GetFormCollaborators(req: CustomRequest, res: Response) {
       .lean();
     if (!form) return res.status(404).json(ReturnCode(404, "Form not found"));
 
-    if (
-      verifyRole(
-        CollaboratorType.editor,
-        form,
-        new Types.ObjectId(currentUser.sub),
-      )
-    )
+    const { hasAccess, isEditor } = validateAccess(
+      form,
+      new Types.ObjectId(currentUser.sub),
+    );
+
+    if (!hasAccess || isEditor)
       return res.status(403).json(ReturnCode(403, "Access denied"));
 
-    const formCreator = form.user as unknown as UserType;
-    const primaryOwner: FormCollarboratorDataType = {
+    // Null when the main owner deleted their account: the form is kept
+    const formCreator = form.user as unknown as UserType | null;
+    const primaryOwner: FormCollarboratorDataType | null = formCreator && {
       _id: formCreator._id.toString(),
       name: formCreator.email?.split("@")[0] || "Unknown",
       email: formCreator.email,
@@ -430,22 +435,20 @@ export async function GetFormCollaborators(req: CustomRequest, res: Response) {
     let pendingOwnershipTransfer = null;
     if (form.pendingOwnershipTransfer) {
       const fromUser = form.pendingOwnershipTransfer
-        .fromUser as unknown as UserType;
+        .fromUser as unknown as UserType | null;
       const toUser = form.pendingOwnershipTransfer
-        .toUser as unknown as UserType;
+        .toUser as unknown as UserType | null;
       const isExpired = Date.now() > form.pendingOwnershipTransfer.expireIn;
       pendingOwnershipTransfer = {
         _id: form.pendingOwnershipTransfer._id.toString(),
         fromUser: {
           _id:
-            fromUser._id?.toString() ||
-            form.pendingOwnershipTransfer.fromUser.toString(),
+            fromUser?._id?.toString() ?? "",
           email: fromUser?.email || "Unknown",
         },
         toUser: {
           _id:
-            toUser._id?.toString() ||
-            form.pendingOwnershipTransfer.toUser.toString(),
+            toUser?._id?.toString() ?? "",
           email: toUser?.email || "Unknown",
         },
         expireIn: form.pendingOwnershipTransfer.expireIn,
@@ -908,7 +911,9 @@ export async function ResendPendingInvitation(
     }
 
     const expiresInHours = 24;
-    const role = CollaboratorType.owner; // Default to owner, could be stored in pending
+    // Invitations created before the role was stored fall back to the role
+    // with the least access
+    const role = pendingCollaborator.role ?? CollaboratorType.editor;
     const generatedInviteLink = FormService.generateInviteLink(
       {
         inviteCode: newInviteCode,

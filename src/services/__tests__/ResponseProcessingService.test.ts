@@ -35,7 +35,7 @@ describe("ResponseProcessingService", () => {
       {
         _id: q1Id,
         formId,
-        type: QuestionType.Text,
+        type: QuestionType.ShortAnswer,
         require: true,
         questionId: "1",
       },
@@ -133,7 +133,7 @@ describe("ResponseProcessingService", () => {
         ResponseProcessingService.processNormalFormSubmission(
           submissionData as never,
         ),
-      ).rejects.toThrow("Require");
+      ).rejects.toThrow("Please answer the required questions: Question 1");
     });
 
     test("should throw error if answer format is invalid", async () => {
@@ -181,9 +181,8 @@ describe("ResponseProcessingService", () => {
       (Content.find as jest.Mock).mockReturnValue({
         lean: jest.fn().mockResolvedValue(mockQuestions),
       });
-      (FormResponse.create as jest.Mock).mockResolvedValue({
-        _id: new Types.ObjectId(),
-      });
+      const savedId = new Types.ObjectId();
+      (FormResponse.create as jest.Mock).mockResolvedValue({ _id: savedId });
 
       const submissionData = {
         formId: formId.toString(),
@@ -201,7 +200,10 @@ describe("ResponseProcessingService", () => {
           submissionData as never,
         );
 
-      expect(result).toEqual({ message: "Form Submitted" });
+      expect(result).toEqual({
+        message: "Form Submitted",
+        responseId: savedId.toString(),
+      });
       expect(FormResponse.create).toHaveBeenCalledWith(
         expect.objectContaining({
           completionStatus: ResponseCompletionStatus.completed,
@@ -226,25 +228,23 @@ describe("ResponseProcessingService", () => {
       },
     } as never;
 
-    test("should throw error if responseset is empty", async () => {
-      await expect(
-        ResponseProcessingService.processFormSubmission(
-          { formId, responseset: [] },
-          mockForm,
-        ),
-      ).rejects.toThrow("Invalid Response Data");
+    test("should return null if responseset is empty", async () => {
+      const result = await ResponseProcessingService.processFormSubmission(
+        { formId, responseset: [] },
+        mockForm,
+      );
+      expect(result).toBeNull();
     });
 
-    test("should throw error if form requires email but none is provided", async () => {
-      await expect(
-        ResponseProcessingService.processFormSubmission(
-          {
-            formId,
-            responseset: [{ question: q1Id.toString(), response: "Ans" }],
-          },
-          mockForm,
-        ),
-      ).rejects.toThrow("Email is required for this form");
+    test("should return null if form requires email but none is provided", async () => {
+      const result = await ResponseProcessingService.processFormSubmission(
+        {
+          formId,
+          responseset: [{ question: q1Id.toString(), response: "Ans" }],
+        },
+        mockForm,
+      );
+      expect(result).toBeNull();
     });
 
     test("should process auto-scored submission, save response, and send email", async () => {
@@ -277,7 +277,10 @@ describe("ResponseProcessingService", () => {
       });
 
       (Content.find as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
+        lean: jest.fn().mockResolvedValue([
+          { _id: q1Id, qIdx: 1, type: QuestionType.ShortAnswer, score: 10 },
+          { _id: q2Id, qIdx: 2, type: QuestionType.ShortAnswer, score: 10 },
+        ]),
       });
 
       (FormResponse.create as jest.Mock).mockResolvedValue({
@@ -293,9 +296,9 @@ describe("ResponseProcessingService", () => {
         mockForm,
       );
 
-      expect(result.responseId).toBe(responseId.toString());
-      expect(result.totalScore).toBe(10);
-      expect(result.message).toBe("This your final score");
+      expect(result!.responseId).toBe(responseId.toString());
+      expect(result!.totalScore).toBe(10);
+      expect(result!.message).toBe("This your final score");
       expect(sendResponseResultsMock).toHaveBeenCalledWith(
         expect.objectContaining({
           to: "user@example.com",
@@ -333,7 +336,10 @@ describe("ResponseProcessingService", () => {
       });
 
       (Content.find as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
+        lean: jest.fn().mockResolvedValue([
+          { _id: q1Id, qIdx: 1, type: QuestionType.ShortAnswer, score: 10 },
+          { _id: q2Id, qIdx: 2, type: QuestionType.ShortAnswer, score: 10 },
+        ]),
       });
 
       (FormResponse.create as jest.Mock).mockResolvedValue({
@@ -352,7 +358,7 @@ describe("ResponseProcessingService", () => {
         mockForm,
       );
 
-      expect(result.message).toBe(
+      expect(result!.message).toBe(
         "Totalscore is partial only might change when form owner return your score.",
       );
       expect(FormResponse.create).toHaveBeenCalledWith(
@@ -368,6 +374,15 @@ describe("ResponseProcessingService", () => {
   /* -------------------------------------------------------------------------- */
   describe("updateResponseScores", () => {
     const responseId = new Types.ObjectId().toString();
+
+    // The form's questions, used to count conditional children correctly
+    beforeEach(() => {
+      (Content.find as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+    });
 
     test("should throw error for empty or invalid scores array", async () => {
       await expect(
@@ -411,6 +426,7 @@ describe("ResponseProcessingService", () => {
         totalScore: 5,
         completionStatus: ResponseCompletionStatus.submitted,
         save: mockSave,
+        markModified: jest.fn(),
       };
 
       (FormResponse.findById as jest.Mock).mockReturnValue({
@@ -496,271 +512,6 @@ describe("ResponseProcessingService", () => {
       expect(result.total).toBe(2);
       expect(result.successful).toBe(2);
       expect(result.failed).toBe(0);
-    });
-  });
-
-  /* -------------------------------------------------------------------------- */
-  /*                     recalculateResponseTotalScore Tests                    */
-  /* -------------------------------------------------------------------------- */
-  describe("recalculateResponseTotalScore", () => {
-    const responseId = new Types.ObjectId().toString();
-
-    test("should throw error if response is not found", async () => {
-      (FormResponse.findById as jest.Mock).mockReturnValue({
-        select: jest.fn().mockResolvedValue(null),
-      });
-
-      await expect(
-        ResponseProcessingService.recalculateResponseTotalScore(responseId),
-      ).rejects.toThrow("Response not found");
-    });
-
-    test("should correct totalScore if mismatch is found", async () => {
-      const mockSave = jest.fn().mockResolvedValue(true);
-      const mockResponse = {
-        responseset: [{ score: 5 }, { score: 10 }],
-        totalScore: 0, // Out of sync
-        save: mockSave,
-      };
-
-      (FormResponse.findById as jest.Mock).mockReturnValue({
-        select: jest.fn().mockResolvedValue(mockResponse),
-      });
-
-      const result =
-        await ResponseProcessingService.recalculateResponseTotalScore(
-          responseId,
-        );
-
-      expect(result.corrected).toBe(true);
-      expect(result.newTotal).toBe(15);
-      expect(mockResponse.totalScore).toBe(15);
-      expect(mockSave).toHaveBeenCalled();
-    });
-
-    test("should not update if totalScore is already correct", async () => {
-      const mockSave = jest.fn();
-      const mockResponse = {
-        responseset: [{ score: 5 }, { score: 5 }],
-        totalScore: 10,
-        save: mockSave,
-      };
-
-      (FormResponse.findById as jest.Mock).mockReturnValue({
-        select: jest.fn().mockResolvedValue(mockResponse),
-      });
-
-      const result =
-        await ResponseProcessingService.recalculateResponseTotalScore(
-          responseId,
-        );
-
-      expect(result.corrected).toBe(false);
-      expect(result.totalScore).toBe(10);
-      expect(mockSave).not.toHaveBeenCalled();
-    });
-  });
-
-  /* -------------------------------------------------------------------------- */
-  /*                        validateFormSubmission Tests                        */
-  /* -------------------------------------------------------------------------- */
-  describe("validateFormSubmission", () => {
-    test("should return error if form is not found", async () => {
-      (Form.findById as jest.Mock).mockResolvedValue(null);
-
-      const result = await ResponseProcessingService.validateFormSubmission({
-        formId: formId.toString(),
-        responseset: [],
-      });
-
-      expect(result).toEqual({ errormess: "Form not found" });
-    });
-
-    test("should return error if form is not accepting responses", async () => {
-      (Form.findById as jest.Mock).mockResolvedValue({
-        _id: formId,
-        setting: { acceptResponses: false },
-      });
-
-      const result = await ResponseProcessingService.validateFormSubmission({
-        formId: formId.toString(),
-        responseset: [],
-      });
-
-      expect(result).toEqual({
-        errormess: "Form is no longer accepting responses",
-      });
-    });
-
-    test("should return error if no questions are found", async () => {
-      (Form.findById as jest.Mock).mockResolvedValue({
-        _id: formId,
-        setting: { acceptResponses: true },
-      });
-      (Content.find as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
-      });
-
-      const result = await ResponseProcessingService.validateFormSubmission({
-        formId: formId.toString(),
-        responseset: [],
-      });
-
-      expect(result).toEqual({
-        errormess: "No questions found for this form",
-      });
-    });
-
-    test("should return true when validation passes", async () => {
-      (Form.findById as jest.Mock).mockResolvedValue({
-        _id: formId,
-        setting: { acceptResponses: true },
-      });
-      (Content.find as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue([
-          {
-            _id: q1Id,
-            type: QuestionType.Text,
-            require: true,
-          },
-        ]),
-      });
-
-      const result = await ResponseProcessingService.validateFormSubmission({
-        formId: formId.toString(),
-        responseset: [{ question: q1Id.toString(), response: "Hello" }],
-      });
-
-      expect(result).toBe(true);
-    });
-  });
-
-  /* -------------------------------------------------------------------------- */
-  /*                        checkExistingResponse Tests                         */
-  /* -------------------------------------------------------------------------- */
-  describe("checkExistingResponse", () => {
-    test("should return null if neither userId nor guestEmail is provided", async () => {
-      const result = await ResponseProcessingService.checkExistingResponse(
-        formId.toString(),
-      );
-      expect(result).toBeNull();
-    });
-
-    test("should query by userId when provided", async () => {
-      (FormResponse.findOne as jest.Mock).mockReturnValue({
-        lean: jest
-          .fn()
-          .mockResolvedValue({ _id: new Types.ObjectId(), userId }),
-      });
-
-      const result = await ResponseProcessingService.checkExistingResponse(
-        formId.toString(),
-        userId.toString(),
-      );
-
-      expect(FormResponse.findOne).toHaveBeenCalledWith(
-        expect.objectContaining({ formId: formId.toString() }),
-      );
-      expect(result).not.toBeNull();
-    });
-
-    test("should query by guest.email when guestEmail is provided", async () => {
-      (FormResponse.findOne as jest.Mock).mockReturnValue({
-        lean: jest.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
-      });
-
-      const result = await ResponseProcessingService.checkExistingResponse(
-        formId.toString(),
-        undefined,
-        "guest@example.com",
-      );
-
-      expect(FormResponse.findOne).toHaveBeenCalledWith(
-        expect.objectContaining({ "guest.email": "guest@example.com" }),
-      );
-      expect(result).not.toBeNull();
-    });
-  });
-
-  /* -------------------------------------------------------------------------- */
-  /*                           getFormMaxScore Tests                            */
-  /* -------------------------------------------------------------------------- */
-  describe("getFormMaxScore", () => {
-    test("should calculate total max score of all questions in a form", async () => {
-      (Content.find as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnValue({
-          lean: jest
-            .fn()
-            .mockResolvedValue([
-              { score: 10 },
-              { score: 15 },
-              { score: undefined },
-            ]),
-        }),
-      });
-
-      const maxScore = await ResponseProcessingService.getFormMaxScore(
-        formId.toString(),
-      );
-
-      expect(maxScore).toBe(25);
-    });
-  });
-
-  /* -------------------------------------------------------------------------- */
-  /*                        getResponseStatistics Tests                         */
-  /* -------------------------------------------------------------------------- */
-  describe("getResponseStatistics", () => {
-    test("should return calculated statistics for a form", async () => {
-      (FormResponse.countDocuments as jest.Mock)
-        .mockResolvedValueOnce(10) // total
-        .mockResolvedValueOnce(8); // completed
-
-      (FormResponse.find as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnValue({
-          lean: jest
-            .fn()
-            .mockResolvedValue([
-              { totalScore: 80 },
-              { totalScore: 90 },
-              { totalScore: 70 },
-            ]),
-        }),
-      });
-
-      const stats = await ResponseProcessingService.getResponseStatistics(
-        formId.toString(),
-      );
-
-      expect(stats.totalResponses).toBe(10);
-      expect(stats.completedResponses).toBe(8);
-      expect(stats.completionRate).toBe(80);
-      expect(stats.averageScore).toBe(80);
-      expect(stats.maxScore).toBe(90);
-      expect(stats.minScore).toBe(70);
-    });
-
-    test("should handle empty response stats gracefully", async () => {
-      (FormResponse.countDocuments as jest.Mock)
-        .mockResolvedValueOnce(0)
-        .mockResolvedValueOnce(0);
-
-      (FormResponse.find as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue([]),
-        }),
-      });
-
-      const stats = await ResponseProcessingService.getResponseStatistics(
-        formId.toString(),
-      );
-
-      expect(stats.totalResponses).toBe(0);
-      expect(stats.completedResponses).toBe(0);
-      expect(stats.completionRate).toBe(0);
-      expect(stats.averageScore).toBe(0);
-      expect(stats.maxScore).toBe(0);
-      expect(stats.minScore).toBe(0);
     });
   });
 });

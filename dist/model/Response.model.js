@@ -39,6 +39,14 @@ const ResponseSetSchema = new mongoose_1.Schema({
         type: Number,
         required: false,
     },
+    splitScore: {
+        type: Number,
+        required: false,
+    },
+    splitMaxScore: {
+        type: Number,
+        required: false,
+    },
     comment: {
         type: String,
         required: false,
@@ -139,6 +147,14 @@ const ResponseSchema = new mongoose_1.Schema({
         min: 0,
         max: 100,
     },
+    isReturned: {
+        type: Boolean,
+        default: false,
+    },
+    returnedAt: {
+        type: Date,
+        required: false,
+    },
     submittedAt: {
         type: Date,
         required: false,
@@ -152,13 +168,8 @@ ResponseSchema.index({ totalScore: 1 });
 ResponseSchema.index({ formId: 1, respondentFingerprint: 1 });
 ResponseSchema.index({ formId: 1, respondentIP: 1 });
 ResponseSchema.index({ formId: 1, respondentEmail: 1 });
-// Pre-save middleware to calculate total score
-ResponseSchema.pre("save", function (next) {
-    if (this.responseset && this.responseset.length > 0) {
-        this.totalScore = this.responseset.reduce((total, response) => {
-            return total + (response.score || 0);
-        }, 0);
-    }
-});
+// totalScore is not recalculated here: adding up every answer would count a
+// conditional child on top of its parent. ResponseProcessingService sets it
+// with ConditionalScoringService.calculateResponseTotal wherever scores change.
 const FormResponse = (0, mongoose_1.model)("Response", ResponseSchema);
 exports.default = FormResponse;

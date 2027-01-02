@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import Form from "../model/Form.model";
+import { getFrontendBaseUrl } from "../utilities/frontendUrl";
 
 export interface FormLinkData {
   formId: string;
@@ -35,7 +36,7 @@ class FormLinkService {
   private algorithm = "aes-256-gcm" as const;
 
   constructor() {
-    this.baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+    this.baseUrl = getFrontendBaseUrl();
     const secret =
       process.env.INVITE_LINK_SECRET || "default-invite-secret-key";
     this.encryptionKey = crypto.scryptSync(secret, "salt", 32);
@@ -71,6 +72,10 @@ class FormLinkService {
   // Decrypt data using AES-256-GCM
   decrypt(encryptedData: string): string {
     try {
+      if (!encryptedData || typeof encryptedData !== "string") {
+        throw new Error("Invalid encrypted data format");
+      }
+
       let restored = encryptedData.replace(/-/g, "+").replace(/_/g, "/");
       const paddingNeeded = 4 - (restored.length % 4);
       if (paddingNeeded !== 4) {
@@ -78,6 +83,11 @@ class FormLinkService {
       }
 
       const combined = Buffer.from(restored, "base64");
+
+      // Minimum valid payload: 12 bytes IV + 16 bytes AuthTag = 28 bytes
+      if (combined.length < 28) {
+        throw new Error("Invalid encrypted payload length");
+      }
 
       const iv = combined.subarray(0, 12);
       const authTag = combined.subarray(12, 28);
@@ -95,7 +105,9 @@ class FormLinkService {
 
       return decrypted;
     } catch (error) {
-      console.error("Decryption error:", error);
+      if (process.env.NODE_ENV !== "TEST") {
+        console.warn("Decryption failed:", (error as Error).message);
+      }
       throw new Error("Failed to decrypt invite code");
     }
   }
@@ -149,14 +161,11 @@ class FormLinkService {
 
       return { valid: true, data };
     } catch (error) {
-      console.error("Invite link validation error:", error);
+      if (process.env.NODE_ENV !== "TEST") {
+        console.warn("Invite link validation failed:", (error as Error).message);
+      }
       return { valid: false, error: "Invalid invite link" };
     }
-  }
-
-  // Generate a secure access token for the form
-  private generateAccessToken(): string {
-    return crypto.randomBytes(32).toString("hex");
   }
 
   // Generate a basic form link
@@ -166,54 +175,6 @@ class FormLinkService {
       url,
       isSecure: false,
     };
-  }
-
-  // Generate a secure form link with access token
-  generateSecureFormLink(
-    formId: string,
-    expiresInHours: number = 24,
-  ): GeneratedLink {
-    const accessToken = this.generateAccessToken();
-    const expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + expiresInHours);
-
-    const url = `${this.baseUrl}/form-access/${formId}/${accessToken}`;
-
-    return {
-      url,
-      accessToken,
-      expiresAt,
-      isSecure: true,
-    };
-  }
-
-  // Validate access token for secure forms
-  async validateAccessToken(formId: string, token: string): Promise<boolean> {
-    try {
-      return !!(token && token.length === 64); // Simple validation
-    } catch (error) {
-      console.error("Error validating access token:", error);
-      return false;
-    }
-  }
-
-  // Generate multiple links for batch sending
-  generateBatchLinks(
-    formId: string,
-    count: number,
-    secure: boolean = false,
-  ): GeneratedLink[] {
-    const links: GeneratedLink[] = [];
-
-    for (let i = 0; i < count; i++) {
-      if (secure) {
-        links.push(this.generateSecureFormLink(formId));
-      } else {
-        links.push(this.generateFormLink(formId));
-      }
-    }
-
-    return links;
   }
 
   async getValidatedFormLink(formId: string): Promise<GeneratedLink | null> {
@@ -226,24 +187,6 @@ class FormLinkService {
       return this.generateFormLink(formId);
     } catch (error) {
       console.error("Error generating validated form link:", error);
-      return null;
-    }
-  }
-
-  // Extract form ID from a form URL
-  extractFormIdFromUrl(url: string): string | null {
-    try {
-      const urlObj = new URL(url);
-      const pathParts = urlObj.pathname.split("/");
-      const formIndex = pathParts.indexOf("form-access");
-
-      if (formIndex !== -1 && pathParts[formIndex + 1]) {
-        return pathParts[formIndex + 1];
-      }
-
-      return null;
-    } catch (error) {
-      console.error("Error extracting form ID from URL:", error);
       return null;
     }
   }

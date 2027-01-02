@@ -9,18 +9,21 @@ import FormResponse, {
   ResponseAnswerType,
   UpdateResponseScoretype,
 } from "../model/Response.model";
-import Content, { ContentType, QuestionType } from "../model/Content.model";
+import Content from "../model/Content.model";
 import Form, { FormType, returnscore } from "../model/Form.model";
 import SolutionValidationService from "./ResponseContentValidationService";
 import EmailService from "./EmailService";
 import User from "../model/User.model";
 import { RespondentTrackingService } from "./RespondentTrackingService";
 import { CustomRequest } from "../types/customType";
-
-interface ValidateResultReturnType {
-  errormess?: string;
-  content?: string;
-}
+import { prepareSubmission } from "./SubmissionPreparation";
+import {
+  applySharedScores,
+  applySplitScoreParents,
+  calculateResponseTotal,
+  mirrorSharedScoreEdits,
+  setSplitScores,
+} from "./ConditionalScoringService";
 
 interface AddScoreReturnType {
   response: Array<ResponseSetType>;
@@ -62,43 +65,15 @@ export class ResponseProcessingService {
       }
     }
 
-    //Check response format
-
+    //Check the answers against the questions the respondent could see
     const contents = await Content.find({ formId: formId }).lean();
-
-    contents.forEach((question) => {
-      const response = responseset.find(
-        (i) => i.question === question._id.toString(),
-      );
-
-      //Verify required question
-      if (question.require) {
-        if (
-          !response ||
-          SolutionValidationService.isAnswerisempty(
-            response.response as ResponseAnswerType,
-          )
-        )
-          throw new Error("Require");
-      }
-
-      if (!response) {
-        throw new Error("Question not found");
-      }
-      const toverify = SolutionValidationService.validateAnswerFormat(
-        question.type,
-        response.response as ResponseAnswerType,
-        question,
-      );
-
-      if (!toverify.isValid) throw new Error("Format");
-    });
+    const answers = prepareSubmission(contents, responseset);
 
     //Save response
 
-    await FormResponse.create({
+    const savedResponse = await FormResponse.create({
       formId: new Types.ObjectId(formId),
-      responseset,
+      responseset: answers,
       submittedAt: new Date(),
       completionStatus: ResponseCompletionStatus.completed,
       respondentFingerprint: responseData.respondentFingerprint,
@@ -116,6 +91,7 @@ export class ResponseProcessingService {
 
     return {
       message: "Form Submitted",
+      responseId: savedResponse._id.toString(),
     };
   }
 
@@ -129,28 +105,16 @@ export class ResponseProcessingService {
   static async processFormSubmission(
     submissionData: Partial<FormResponseType>,
     form: FormType,
-  ): Promise<SubmitionProcessionReturnType> {
+  ): Promise<SubmitionProcessionReturnType | null> {
     const { formId, responseset, respondentEmail, respondentName } =
       submissionData;
 
-    if (!responseset || responseset.length === 0) {
-      throw new Error("Invalid Response Data");
-    }
-
-    if (form.setting?.email && !respondentEmail) {
-      throw new Error("Email is required for this form");
-    }
-
-    //Verify if user alr respond for single response form
-    if (form.setting?.submitonce) {
-      const trackingResult =
-        await RespondentTrackingService.checkRespondentExists(
-          submissionData as Partial<ProcessNormalFormSubmissionType>,
-        );
-
-      if (trackingResult.hasResponded) {
-        throw new Error("Form already submitted");
-      }
+    if (
+      !responseset ||
+      responseset.length === 0 ||
+      (form.setting?.email && !respondentEmail)
+    ) {
+      return null;
     }
 
     const user = await User.findOne({
@@ -159,63 +123,41 @@ export class ResponseProcessingService {
       .lean()
       .select("_id email");
 
-    //*Score calculate process
+    //Score calculate process
 
-    let scoredResponses: ResponseSetType[] = [];
+    const allFormQuestions = await Content.find({ formId }).lean();
+    const answers = prepareSubmission(allFormQuestions, responseset);
+
+    // Without auto-scoring the answers are saved as they are, for the owner to score
+    let scoredResponses: ResponseSetType[] = answers;
     let totalScore = 0;
     let isAutoScored = false;
     let isNonScore = false;
-
-    // Auto-score
     let hasUnansweredScoredQuestion = false;
 
     if (form.setting?.returnscore === returnscore.partial) {
-      const addscore = await this.addScore(responseset);
+      const addscore = await this.addScore(answers);
       isAutoScored = true;
-      // Check if all questions have no score
       isNonScore = addscore.isNonScore || false;
       hasUnansweredScoredQuestion =
         addscore.hasUnansweredScoredQuestion || false;
       scoredResponses = addscore.response;
-    } else {
-      const contents = await Content.find({ formId: formId }).lean();
-
-      contents.forEach((question) => {
-        const response = responseset?.find((i) =>
-          question._id.equals(i.question as never),
-        );
-
-        //Verify required question
-        if (question.require) {
-          if (
-            !response ||
-            SolutionValidationService.isAnswerisempty(
-              response.response as ResponseAnswerType,
-            )
-          )
-            throw new Error("Require");
-        }
-
-        if (!response) {
-          throw new Error("Question not found");
-        }
-        const toverify = SolutionValidationService.validateAnswerFormat(
-          question.type,
-          response.response as ResponseAnswerType,
-          question,
-        );
-
-        if (!toverify.isValid) throw new Error("Format");
-      });
     }
 
-    totalScore =
-      SolutionValidationService.calculateResponseTotalScore(scoredResponses);
+    // Conditional questions: shared or split scores, and children counted
+    // inside their parent rather than on top of it
+    if (isAutoScored && scoredResponses.length > 0) {
+      scoredResponses = applySharedScores(
+        applySplitScoreParents(scoredResponses, allFormQuestions),
+        allFormQuestions,
+      );
+      setSplitScores(scoredResponses, allFormQuestions);
+    }
+    totalScore = calculateResponseTotal(scoredResponses, allFormQuestions);
 
     //?Condition question extraScore procession
     let extraScore: number | undefined;
     if (isAutoScored && scoredResponses.length > 0) {
-      const allFormQuestions = await Content.find({ formId }).lean();
       const extraScoreQIds = new Set<string>();
       for (const q of allFormQuestions) {
         if (!q.parentcontent) continue;
@@ -233,9 +175,11 @@ export class ResponseProcessingService {
           (i) => typeof i.score === "number" && (i.score as number) > 0,
         );
         const baseScore = Math.min(
-          scoredEntries
-            .filter((i) => !extraScoreQIds.has(i.question.toString()))
-            .reduce((s, r) => s + (r.score ?? 0), 0),
+          calculateResponseTotal(
+            scoredResponses,
+            allFormQuestions,
+            extraScoreQIds,
+          ),
           form.totalscore ?? 0,
         );
         const extra = scoredEntries
@@ -287,14 +231,19 @@ export class ResponseProcessingService {
       const emailService = new EmailService();
       const email = user ? user.email : respondentEmail;
       if (email) {
-        await emailService.sendResponseResults({
-          to: email,
-          formTitle: form.title,
-          totalScore,
-          maxScore: form.totalscore || 0,
-          responseId: savedResponse._id.toString(),
-          isAutoScored: true,
-        });
+        // The response is already saved, so a mail problem must not fail it
+        try {
+          await emailService.sendResponseResults({
+            to: email,
+            formTitle: form.title,
+            totalScore,
+            maxScore: form.totalscore || 0,
+            responseId: savedResponse._id.toString(),
+            isAutoScored: true,
+          });
+        } catch (error) {
+          console.error("Send response results error:", error);
+        }
       }
     }
 
@@ -315,14 +264,22 @@ export class ResponseProcessingService {
       message = "This your final score";
     }
 
+    const isManualScoring = form.setting?.returnscore === returnscore.manual;
+
     return {
       isNonScore,
-      totalScore,
-      extraScore,
+      totalScore: isManualScoring ? undefined : totalScore,
+      extraScore: isManualScoring ? undefined : extraScore,
       respondentEmail,
       responseId: savedResponse._id.toString(),
       maxScore: form.totalscore || 0,
-      message,
+      message: isManualScoring
+        ? "Score will be returned by form owner after review."
+        : message,
+      isScoreReleased: !isManualScoring,
+      isComplete: isManualScoring
+        ? false
+        : completionStatus === ResponseCompletionStatus.completed,
       hasUnansweredScoredQuestion,
     };
   }
@@ -403,7 +360,7 @@ export class ResponseProcessingService {
           hasAnyScore = true;
         }
 
-        if (isEmpty && maxScore > 0 && question.answer?.answer) {
+        if (isEmpty && maxScore > 0 && question.answer?.answer !== undefined) {
           hasUnansweredScoredQuestion = true;
           result.push({
             ...userresponse,
@@ -412,7 +369,11 @@ export class ResponseProcessingService {
           });
         }
         //Automically Score All Scoreable Questions
-        else if (!isEmpty && question.answer && question.answer?.answer) {
+        else if (
+          !isEmpty &&
+          question.answer &&
+          question.answer?.answer !== undefined
+        ) {
           const partialScored =
             SolutionValidationService.calculateResponseScore(
               userresponse.response as ResponseAnswerType,
@@ -431,6 +392,7 @@ export class ResponseProcessingService {
         else
           result.push({
             ...userresponse,
+            score: undefined,
             scoringMethod: ScoringMethod.MANUAL,
           });
       }
@@ -469,12 +431,15 @@ export class ResponseProcessingService {
       throw new Error("Response not found");
     }
 
+    const formContents = await Content.find({ formId: response.formId })
+      .select("_id score isBonusScore useChildScoreSum useSharedScore isStrictSharedScore parentcontent")
+      .lean();
+
     const [questionScoreMap, questionCommentMap] = [
       new Map(scores.map((s) => [s.questionId.toString(), s.score])),
       new Map(scores.map((c) => [c.questionId.toString(), c.comment])),
     ];
 
-    let updatedTotalScore = 0;
     let updatedCount = 0;
 
     response.responseset.forEach((responseItem) => {
@@ -494,9 +459,6 @@ export class ResponseProcessingService {
         if (newComment) responseItem.comment = newComment;
         updatedCount++;
       }
-
-      // Calculate new total score
-      updatedTotalScore += responseItem.score || 0;
     });
 
     if (updatedCount === 0) {
@@ -506,6 +468,19 @@ export class ResponseProcessingService {
       };
     }
 
+    // A shared score is one score for the parent and its answered children
+    const editedScores = new Map<string, number>();
+    for (const [questionId, score] of questionScoreMap) {
+      if (typeof score === "number") editedScores.set(questionId, score);
+    }
+    mirrorSharedScoreEdits(response.responseset, formContents, editedScores);
+    setSplitScores(response.responseset, formContents);
+    response.markModified("responseset");
+
+    const updatedTotalScore = calculateResponseTotal(
+      response.responseset,
+      formContents,
+    );
     response.totalScore = updatedTotalScore;
     response.completionStatus = ResponseCompletionStatus.completed;
 
@@ -521,16 +496,33 @@ export class ResponseProcessingService {
   static async batchUpdateResponseScores(
     updates: Array<{
       responseId: string;
-      scores: Array<{ questionId: string; score: number }>;
+      scores?: Array<{ questionId: string; score: number; comment?: string }>;
+      score?: number;
     }>,
   ) {
     const results = await Promise.allSettled(
-      updates.map((update) =>
-        this.updateResponseScores({
-          responseId: update.responseId,
-          scores: update.scores,
-        }),
-      ),
+      updates.map(async (update) => {
+        if (update.scores && Array.isArray(update.scores) && update.scores.length > 0) {
+          return this.updateResponseScores({
+            responseId: update.responseId,
+            scores: update.scores,
+          });
+        } else if (typeof update.score === "number") {
+          const result = await FormResponse.updateOne(
+            { _id: update.responseId },
+            {
+              $set: {
+                totalScore: update.score,
+                completionStatus: ResponseCompletionStatus.completed,
+              },
+            },
+          );
+          if (result.matchedCount === 0) throw new Error("Response not found");
+          return { success: true, totalScore: update.score };
+        } else {
+          throw new Error("Either scores array or total score must be provided");
+        }
+      }),
     );
 
     const successful = results.filter((r) => r.status === "fulfilled").length;
@@ -547,282 +539,6 @@ export class ResponseProcessingService {
         data: r.status === "fulfilled" ? r.value : undefined,
         error: r.status === "rejected" ? r.reason?.message : undefined,
       })),
-    };
-  }
-
-  static async recalculateResponseTotalScore(responseId: string) {
-    const response = await FormResponse.findById(responseId).select(
-      "responseset totalScore",
-    );
-
-    if (!response) {
-      throw new Error("Response not found");
-    }
-
-    const calculatedTotal = response.responseset.reduce(
-      (sum, item) => sum + (item.score || 0),
-      0,
-    );
-
-    if (calculatedTotal !== response.totalScore) {
-      response.totalScore = calculatedTotal;
-      await response.save({ validateBeforeSave: false });
-
-      return {
-        success: true,
-        previousTotal: response.totalScore,
-        newTotal: calculatedTotal,
-        corrected: true,
-      };
-    }
-
-    return {
-      success: true,
-      totalScore: calculatedTotal,
-      corrected: false,
-    };
-  }
-
-  private static deepEqual(a: any, b: any): boolean {
-    if (a === b) return true;
-    if (typeof a !== "object" || typeof b !== "object" || !a || !b)
-      return false;
-
-    const keysA = Object.keys(a);
-    const keysB = Object.keys(b);
-
-    if (keysA.length !== keysB.length) return false;
-
-    return keysA.every(
-      (key) =>
-        Object.prototype.hasOwnProperty.call(b, key) &&
-        this.deepEqual(a[key], b[key]),
-    );
-  }
-
-  private static validateResponset({
-    responseSet,
-    questionSet,
-  }: {
-    responseSet: Array<ResponseSetType>;
-    questionSet: Array<ContentType>;
-  }): ValidateResultReturnType | boolean {
-    if (responseSet.length === 0 || questionSet.length === 0) {
-      return { errormess: "No responses or questions found" };
-    }
-
-    for (let i = 0; i < responseSet.length; i++) {
-      const response = responseSet[i];
-      const question = questionSet.find(
-        (i) => i._id?.toString() === response.question.toString(),
-      );
-
-      //If one of the response question is not found in the question set, return error reponse should alway have response question
-      if (!question) {
-        return { errormess: "Response format is inccorect" };
-      }
-
-      //Required Question
-
-      const isRequired = question.require || false;
-      if (isRequired) {
-        const isEmptyResponse =
-          response.response === null ||
-          response.response === undefined ||
-          (typeof response.response === "string" &&
-            response.response.trim() === "") ||
-          (Array.isArray(response.response) && response.response.length === 0);
-        if (isEmptyResponse) {
-          return {
-            errormess: "Missing required question",
-          };
-        }
-
-        //Verify if the response type matches the question type
-        const validationResult = this.validateResponseType(response, question);
-        if (validationResult !== true) {
-          return validationResult;
-        }
-      }
-    }
-
-    return true;
-  }
-
-  private static validateResponseType(
-    response: ResponseSetType,
-    question: ContentType,
-  ): ValidateResultReturnType | boolean {
-    const { type } = question;
-    const responseValue = response.response;
-
-    switch (type) {
-      case QuestionType.Text:
-      case QuestionType.ShortAnswer:
-      case QuestionType.Paragraph:
-      case QuestionType.Date:
-        if (typeof responseValue !== "string") {
-          return {
-            errormess: `Invalid response type for ${type} question. Expected string.`,
-          };
-        }
-        break;
-
-      case QuestionType.Number:
-        if (typeof responseValue !== "number") {
-          return {
-            errormess: `Invalid response type for ${type} question. Expected number.`,
-          };
-        }
-        break;
-
-      case QuestionType.MultipleChoice:
-      case QuestionType.Selection:
-        if (
-          typeof responseValue !== "string" &&
-          typeof responseValue !== "number"
-        ) {
-          return {
-            errormess: `Invalid response type for ${type} question. Expected string or number.`,
-          };
-        }
-        break;
-
-      case QuestionType.CheckBox:
-        if (!Array.isArray(responseValue)) {
-          return {
-            errormess:
-              "Invalid response type for checkbox question. Expected array.",
-          };
-        }
-        break;
-
-      case QuestionType.RangeDate:
-        if (
-          !Array.isArray(responseValue) ||
-          responseValue.length !== 2 ||
-          !responseValue.every(
-            (val) =>
-              typeof val === "string" || (val && typeof val === "object"),
-          )
-        ) {
-          return {
-            errormess:
-              "Invalid response type for date range question. Expected array of 2 dates.",
-          };
-        }
-        break;
-
-      case QuestionType.RangeNumber:
-        if (
-          !Array.isArray(responseValue) ||
-          responseValue.length !== 2 ||
-          !responseValue.every((val) => typeof val === "number")
-        ) {
-          return {
-            errormess:
-              "Invalid response type for number range question. Expected array of 2 numbers.",
-          };
-        }
-        break;
-
-      default:
-        // For any other question types, allow any response
-        break;
-    }
-
-    return true;
-  }
-
-  /**
-   * Validates form submission data before processing
-   */
-  static async validateFormSubmission(submissionData: {
-    formId: string;
-    responseset: ResponseSetType[];
-    userId?: string;
-    respondentEmail?: string;
-    respondentName?: string;
-  }): Promise<ValidateResultReturnType | boolean> {
-    const { formId, responseset } = submissionData;
-
-    const form = await Form.findById(formId);
-    if (!form) {
-      return { errormess: "Form not found" };
-    }
-
-    if (!form.setting?.acceptResponses) {
-      return { errormess: "Form is no longer accepting responses" };
-    }
-
-    const questions = await Content.find({ formId }).lean();
-    if (!questions || questions.length === 0) {
-      return { errormess: "No questions found for this form" };
-    }
-
-    // Validate response set
-    const validationResult = this.validateResponset({
-      responseSet: responseset,
-      questionSet: questions,
-    });
-
-    return validationResult;
-  }
-
-  static async checkExistingResponse(
-    formId: string,
-    userId?: string,
-    guestEmail?: string,
-  ): Promise<any> {
-    const query: any = { formId };
-
-    if (userId) {
-      query.userId = new Types.ObjectId(userId);
-    } else if (guestEmail) {
-      query["guest.email"] = guestEmail;
-    } else {
-      return null;
-    }
-
-    return await FormResponse.findOne(query).lean();
-  }
-
-  static async getFormMaxScore(formId: string): Promise<number> {
-    const questions = await Content.find({ formId }).select("score").lean();
-    return questions.reduce(
-      (total, question) => total + (question.score || 0),
-      0,
-    );
-  }
-
-  static async getResponseStatistics(formId: string) {
-    const totalResponses = await FormResponse.countDocuments({ formId });
-    const completedResponses = await FormResponse.countDocuments({
-      formId,
-      completionStatus: ResponseCompletionStatus.completed,
-    });
-
-    const responses = await FormResponse.find({ formId })
-      .select("totalScore")
-      .lean();
-    const scores = responses.map((r) => r.totalScore || 0);
-
-    const averageScore =
-      scores.length > 0
-        ? scores.reduce((sum, score) => sum + score, 0) / scores.length
-        : 0;
-
-    const maxScore = scores.length > 0 ? Math.max(...scores) : 0;
-    const minScore = scores.length > 0 ? Math.min(...scores) : 0;
-
-    return {
-      totalResponses,
-      completedResponses,
-      completionRate:
-        totalResponses > 0 ? (completedResponses / totalResponses) * 100 : 0,
-      averageScore,
-      maxScore,
-      minScore,
     };
   }
 }

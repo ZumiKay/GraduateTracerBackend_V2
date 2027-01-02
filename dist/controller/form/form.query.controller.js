@@ -53,6 +53,7 @@ var GetFilterTypeEnum;
     GetFilterTypeEnum["createdDate"] = "createddate";
     GetFilterTypeEnum["modifiedDate"] = "modifieddate";
     GetFilterTypeEnum["detail"] = "detail";
+    GetFilterTypeEnum["question"] = "question";
     GetFilterTypeEnum["user"] = "user";
     GetFilterTypeEnum["setting"] = "setting";
     GetFilterTypeEnum["solution"] = "solution";
@@ -70,7 +71,7 @@ var ValidationActionEnum;
 })(ValidationActionEnum || (ValidationActionEnum = {}));
 async function GetFilterForm(req, res) {
     try {
-        const { ty, q, page = "1", limit = "5", tab, created, updated, action, } = req.query;
+        const { ty, q, page = "1", limit = "5", tab, created, updated, } = req.query;
         if (tab && !Object.values(Form_model_1.DashboardTabType).includes(tab)) {
             return res.status(400).json((0, helper_1.ReturnCode)(400, "Invalid type or query"));
         }
@@ -101,9 +102,7 @@ async function GetFilterForm(req, res) {
             case GetFilterTypeEnum.user:
                 if ((createdAt && ![1, -1].includes(createdAt)) ||
                     (updatedAt && ![1, -1].includes(updatedAt))) {
-                    return res
-                        .status(400)
-                        .json((0, helper_1.ReturnCode)(400, "Sort values must be 1 or -1"));
+                    return res.status(400).json((0, helper_1.ReturnCode)(400, "Sort values must be 1 or -1"));
                 }
                 const userTab = tab || Form_model_1.DashboardTabType.myform;
                 return await handleUserQuery({
@@ -160,9 +159,7 @@ async function handleDetailQuery(res, ty, q, p, user) {
     if (!user)
         return res.status(401).json((0, helper_1.ReturnCode)(401));
     const query = (0, formHelpers_1.isValidObjectIdString)(q) ? { _id: q } : { title: q };
-    const detailForm = await Form_model_1.default.findOne(query)
-        .select(formHelpers_1.projections.detail)
-        .lean();
+    const detailForm = await Form_model_1.default.findOne(query).select(formHelpers_1.projections.detail).lean();
     if (!detailForm)
         return res.status(404).json((0, helper_1.ReturnCode)(404, "No Form Found"));
     //Normal form can't have solution ty
@@ -175,7 +172,7 @@ async function handleDetailQuery(res, ty, q, p, user) {
         return res.status(403).json((0, helper_1.ReturnCode)(403, "Access denied"));
     //Fetch content procession
     const contentProjection = ty === GetFilterTypeEnum.solution
-        ? `${Content_model_1.DetailContentSelection} answer score hasAnswer isValidated isBonusScore useChildScoreSum`
+        ? `${Content_model_1.DetailContentSelection} answer score hasAnswer isValidated isBonusScore useChildScoreSum useSharedScore isStrictSharedScore`
         : Content_model_1.DetailContentSelection;
     let validationSummary = null;
     let resultContent = (await Content_model_1.default.find({
@@ -207,6 +204,8 @@ async function handleDetailQuery(res, ty, q, p, user) {
                 lastIdx: summaryData?.lastQuestionIdx,
             }), //Return only the selected page content
             contentIds: undefined,
+            pageVersions: undefined,
+            contentVersion: (0, formHelpers_1.getPageVersion)(detailForm, p),
             //Overall validation
             validation: validationSummary,
             ...summaryData,

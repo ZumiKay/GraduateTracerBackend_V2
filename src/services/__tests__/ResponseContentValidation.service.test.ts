@@ -329,43 +329,6 @@ describe("ResponseContentValidation", () => {
     });
   });
 
-  describe("calculateResponseTotalScore", () => {
-    test("calculates total score for top-level questions and ignores conditional questions", () => {
-      const topLevelQ1 = MockContentFactory.createMultipleChoiceContent({
-        score: 10,
-      });
-      const topLevelQ2 = MockContentFactory.createMultipleChoiceContent({
-        score: 15,
-      });
-      const childQ = MockContentFactory.createMultipleChoiceContent({
-        score: 5,
-        parentcontent: {
-          qId: topLevelQ1._id!.toString(),
-          optIdx: 0,
-        },
-      });
-
-      const responseSet = [
-        { question: topLevelQ1, response: 0, score: 10 },
-        { question: topLevelQ2, response: 1, score: 15 },
-        { question: childQ, response: 0, score: 5 }, // child question score should be ignored
-        { question: undefined as never, response: 0, score: 20 }, // no question should be ignored
-      ];
-
-      const total =
-        ResponseContentValidationService.calculateResponseTotalScore(
-          responseSet,
-        );
-      expect(total).toBe(25);
-
-      expect(
-        ResponseContentValidationService.calcualteResponseTotalScore(
-          responseSet,
-        ),
-      ).toBe(25);
-    });
-  });
-
   describe("calculateResponseScore", () => {
     test("returns 0 if correctAnswer is missing or maxScore is 0", () => {
       expect(

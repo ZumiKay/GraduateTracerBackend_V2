@@ -1,11 +1,12 @@
 import HandleEmail from "./email";
+import { getFrontendBaseUrl } from "./frontendUrl";
 
 /**
  * Send removal link email to respondent
  * @param respondentEmail - Email address of the respondent
  * @param removeCode - Unique removal code
  * @param formTitle - Title of the form (optional, for better user experience)
- * @param baseUrl - Base URL of your application (defaults to FRONTEND_URL env var)
+ * @param baseUrl - Base URL of your application (defaults to getFrontendBaseUrl())
  * @returns Promise with success status
  */
 export const sendRemovalLinkEmail = async (
@@ -17,8 +18,7 @@ export const sendRemovalLinkEmail = async (
 ): Promise<{ success: boolean; message: string }> => {
   const encodedRemoveCode = encodeURIComponent(removeCode);
   const encodedFormId = encodeURIComponent(formId);
-  const frontendUrl =
-    baseUrl || process.env.FRONTEND_URL || "http://localhost:3000";
+  const frontendUrl = baseUrl || getFrontendBaseUrl();
   const removalUrl = `${frontendUrl}/response/session/replace/${encodedFormId}/${encodedRemoveCode}`;
 
   const subject = "Remove Your Form Response - Action Required";
@@ -287,50 +287,6 @@ export const sendRemovalLinkEmail = async (
   }
 };
 
-/**
- * Send bulk removal link emails to multiple respondents
- * @param recipients - Array of recipient objects with email and removeCode
- * @param formTitle - Title of the form (optional)
- * @param baseUrl - Base URL of your application
- * @returns Promise with results for each email sent
- */
-export const sendBulkRemovalEmails = async (
-  recipients: Array<{ email: string; removeCode: string }>,
-  formId: string,
-  formTitle?: string,
-  baseUrl?: string
-): Promise<Array<{ email: string; success: boolean; message: string }>> => {
-  const results: Array<{ email: string; success: boolean; message: string }> =
-    [];
-
-  for (const recipient of recipients) {
-    try {
-      const result = await sendRemovalLinkEmail(
-        recipient.email,
-        recipient.removeCode,
-        formId,
-        formTitle,
-        baseUrl
-      );
-
-      results.push({
-        email: recipient.email,
-        success: result.success,
-        message: result.message,
-      });
-    } catch (error: any) {
-      results.push({
-        email: recipient.email,
-        success: false,
-        message: `Failed to send email: ${error.message}`,
-      });
-    }
-  }
-
-  return results;
-};
-
 export default {
   sendRemovalLinkEmail,
-  sendBulkRemovalEmails,
 };

@@ -45,6 +45,8 @@ const ResponseContentValidationService_1 = __importDefault(require("./ResponseCo
 const EmailService_1 = __importDefault(require("./EmailService"));
 const User_model_1 = __importDefault(require("../model/User.model"));
 const RespondentTrackingService_1 = require("./RespondentTrackingService");
+const SubmissionPreparation_1 = require("./SubmissionPreparation");
+const ConditionalScoringService_1 = require("./ConditionalScoringService");
 class ResponseProcessingService {
     static async processNormalFormSubmission(responseData) {
         const { formId, responseset, respondentEmail, respondentName } = responseData;
@@ -65,27 +67,13 @@ class ResponseProcessingService {
                 throw new Error("Form already submitted");
             }
         }
-        //Check response format
+        //Check the answers against the questions the respondent could see
         const contents = await Content_model_1.default.find({ formId: formId }).lean();
-        contents.forEach((question) => {
-            const response = responseset.find((i) => i.question === question._id.toString());
-            //Verify required question
-            if (question.require) {
-                if (!response ||
-                    ResponseContentValidationService_1.default.isAnswerisempty(response.response))
-                    throw new Error("Require");
-            }
-            if (!response) {
-                throw new Error("Question not found");
-            }
-            const toverify = ResponseContentValidationService_1.default.validateAnswerFormat(question.type, response.response, question);
-            if (!toverify.isValid)
-                throw new Error("Format");
-        });
+        const answers = (0, SubmissionPreparation_1.prepareSubmission)(contents, responseset);
         //Save response
-        await Response_model_1.default.create({
+        const savedResponse = await Response_model_1.default.create({
             formId: new mongoose_1.Types.ObjectId(formId),
-            responseset,
+            responseset: answers,
             submittedAt: new Date(),
             completionStatus: Response_model_1.ResponseCompletionStatus.completed,
             respondentFingerprint: responseData.respondentFingerprint,
@@ -102,6 +90,7 @@ class ResponseProcessingService {
         });
         return {
             message: "Form Submitted",
+            responseId: savedResponse._id.toString(),
         };
     }
     /** Process Quiz Type Form
@@ -113,64 +102,43 @@ class ResponseProcessingService {
      */
     static async processFormSubmission(submissionData, form) {
         const { formId, responseset, respondentEmail, respondentName } = submissionData;
-        if (!responseset || responseset.length === 0) {
-            throw new Error("Invalid Response Data");
-        }
-        if (form.setting?.email && !respondentEmail) {
-            throw new Error("Email is required for this form");
-        }
-        //Verify if user alr respond for single response form
-        if (form.setting?.submitonce) {
-            const trackingResult = await RespondentTrackingService_1.RespondentTrackingService.checkRespondentExists(submissionData);
-            if (trackingResult.hasResponded) {
-                throw new Error("Form already submitted");
-            }
+        if (!responseset ||
+            responseset.length === 0 ||
+            (form.setting?.email && !respondentEmail)) {
+            return null;
         }
         const user = await User_model_1.default.findOne({
             email: submissionData.respondentEmail,
         })
             .lean()
             .select("_id email");
-        //*Score calculate process
-        let scoredResponses = [];
+        //Score calculate process
+        const allFormQuestions = await Content_model_1.default.find({ formId }).lean();
+        const answers = (0, SubmissionPreparation_1.prepareSubmission)(allFormQuestions, responseset);
+        // Without auto-scoring the answers are saved as they are, for the owner to score
+        let scoredResponses = answers;
         let totalScore = 0;
         let isAutoScored = false;
         let isNonScore = false;
-        // Auto-score
         let hasUnansweredScoredQuestion = false;
         if (form.setting?.returnscore === Form_model_1.returnscore.partial) {
-            const addscore = await this.addScore(responseset);
+            const addscore = await this.addScore(answers);
             isAutoScored = true;
-            // Check if all questions have no score
             isNonScore = addscore.isNonScore || false;
             hasUnansweredScoredQuestion =
                 addscore.hasUnansweredScoredQuestion || false;
             scoredResponses = addscore.response;
         }
-        else {
-            const contents = await Content_model_1.default.find({ formId: formId }).lean();
-            contents.forEach((question) => {
-                const response = responseset?.find((i) => question._id.equals(i.question));
-                //Verify required question
-                if (question.require) {
-                    if (!response ||
-                        ResponseContentValidationService_1.default.isAnswerisempty(response.response))
-                        throw new Error("Require");
-                }
-                if (!response) {
-                    throw new Error("Question not found");
-                }
-                const toverify = ResponseContentValidationService_1.default.validateAnswerFormat(question.type, response.response, question);
-                if (!toverify.isValid)
-                    throw new Error("Format");
-            });
+        // Conditional questions: shared or split scores, and children counted
+        // inside their parent rather than on top of it
+        if (isAutoScored && scoredResponses.length > 0) {
+            scoredResponses = (0, ConditionalScoringService_1.applySharedScores)((0, ConditionalScoringService_1.applySplitScoreParents)(scoredResponses, allFormQuestions), allFormQuestions);
+            (0, ConditionalScoringService_1.setSplitScores)(scoredResponses, allFormQuestions);
         }
-        totalScore =
-            ResponseContentValidationService_1.default.calculateResponseTotalScore(scoredResponses);
+        totalScore = (0, ConditionalScoringService_1.calculateResponseTotal)(scoredResponses, allFormQuestions);
         //?Condition question extraScore procession
         let extraScore;
         if (isAutoScored && scoredResponses.length > 0) {
-            const allFormQuestions = await Content_model_1.default.find({ formId }).lean();
             const extraScoreQIds = new Set();
             for (const q of allFormQuestions) {
                 if (!q.parentcontent)
@@ -183,9 +151,7 @@ class ResponseProcessingService {
             }
             if (extraScoreQIds.size > 0) {
                 const scoredEntries = scoredResponses.filter((i) => typeof i.score === "number" && i.score > 0);
-                const baseScore = Math.min(scoredEntries
-                    .filter((i) => !extraScoreQIds.has(i.question.toString()))
-                    .reduce((s, r) => s + (r.score ?? 0), 0), form.totalscore ?? 0);
+                const baseScore = Math.min((0, ConditionalScoringService_1.calculateResponseTotal)(scoredResponses, allFormQuestions, extraScoreQIds), form.totalscore ?? 0);
                 const extra = scoredEntries
                     .filter((i) => extraScoreQIds.has(i.question.toString()))
                     .reduce((s, r) => s + (r.score ?? 0), 0);
@@ -229,14 +195,20 @@ class ResponseProcessingService {
             const emailService = new EmailService_1.default();
             const email = user ? user.email : respondentEmail;
             if (email) {
-                await emailService.sendResponseResults({
-                    to: email,
-                    formTitle: form.title,
-                    totalScore,
-                    maxScore: form.totalscore || 0,
-                    responseId: savedResponse._id.toString(),
-                    isAutoScored: true,
-                });
+                // The response is already saved, so a mail problem must not fail it
+                try {
+                    await emailService.sendResponseResults({
+                        to: email,
+                        formTitle: form.title,
+                        totalScore,
+                        maxScore: form.totalscore || 0,
+                        responseId: savedResponse._id.toString(),
+                        isAutoScored: true,
+                    });
+                }
+                catch (error) {
+                    console.error("Send response results error:", error);
+                }
             }
         }
         const isHavePartialScore = scoredResponses.some((i) => i.scoringMethod === Response_model_1.ScoringMethod.MANUAL);
@@ -255,14 +227,21 @@ class ResponseProcessingService {
         else {
             message = "This your final score";
         }
+        const isManualScoring = form.setting?.returnscore === Form_model_1.returnscore.manual;
         return {
             isNonScore,
-            totalScore,
-            extraScore,
+            totalScore: isManualScoring ? undefined : totalScore,
+            extraScore: isManualScoring ? undefined : extraScore,
             respondentEmail,
             responseId: savedResponse._id.toString(),
             maxScore: form.totalscore || 0,
-            message,
+            message: isManualScoring
+                ? "Score will be returned by form owner after review."
+                : message,
+            isScoreReleased: !isManualScoring,
+            isComplete: isManualScoring
+                ? false
+                : completionStatus === Response_model_1.ResponseCompletionStatus.completed,
             hasUnansweredScoredQuestion,
         };
     }
@@ -317,7 +296,7 @@ class ResponseProcessingService {
                 if (maxScore > 0) {
                     hasAnyScore = true;
                 }
-                if (isEmpty && maxScore > 0 && question.answer?.answer) {
+                if (isEmpty && maxScore > 0 && question.answer?.answer !== undefined) {
                     hasUnansweredScoredQuestion = true;
                     result.push({
                         ...userresponse,
@@ -326,7 +305,9 @@ class ResponseProcessingService {
                     });
                 }
                 //Automically Score All Scoreable Questions
-                else if (!isEmpty && question.answer && question.answer?.answer) {
+                else if (!isEmpty &&
+                    question.answer &&
+                    question.answer?.answer !== undefined) {
                     const partialScored = ResponseContentValidationService_1.default.calculateResponseScore(userresponse.response, question.answer.answer, question.type, maxScore);
                     result.push({
                         ...userresponse,
@@ -338,6 +319,7 @@ class ResponseProcessingService {
                 else
                     result.push({
                         ...userresponse,
+                        score: undefined,
                         scoringMethod: Response_model_1.ScoringMethod.MANUAL,
                     });
             }
@@ -365,11 +347,13 @@ class ResponseProcessingService {
         if (!response) {
             throw new Error("Response not found");
         }
+        const formContents = await Content_model_1.default.find({ formId: response.formId })
+            .select("_id score isBonusScore useChildScoreSum useSharedScore isStrictSharedScore parentcontent")
+            .lean();
         const [questionScoreMap, questionCommentMap] = [
             new Map(scores.map((s) => [s.questionId.toString(), s.score])),
             new Map(scores.map((c) => [c.questionId.toString(), c.comment])),
         ];
-        let updatedTotalScore = 0;
         let updatedCount = 0;
         response.responseset.forEach((responseItem) => {
             const questionId = typeof responseItem.question === "string"
@@ -386,8 +370,6 @@ class ResponseProcessingService {
                     responseItem.comment = newComment;
                 updatedCount++;
             }
-            // Calculate new total score
-            updatedTotalScore += responseItem.score || 0;
         });
         if (updatedCount === 0) {
             return {
@@ -395,6 +377,16 @@ class ResponseProcessingService {
                 message: "No matching questions found to update",
             };
         }
+        // A shared score is one score for the parent and its answered children
+        const editedScores = new Map();
+        for (const [questionId, score] of questionScoreMap) {
+            if (typeof score === "number")
+                editedScores.set(questionId, score);
+        }
+        (0, ConditionalScoringService_1.mirrorSharedScoreEdits)(response.responseset, formContents, editedScores);
+        (0, ConditionalScoringService_1.setSplitScores)(response.responseset, formContents);
+        response.markModified("responseset");
+        const updatedTotalScore = (0, ConditionalScoringService_1.calculateResponseTotal)(response.responseset, formContents);
         response.totalScore = updatedTotalScore;
         response.completionStatus = Response_model_1.ResponseCompletionStatus.completed;
         await response.save({ validateBeforeSave: false });
@@ -405,10 +397,28 @@ class ResponseProcessingService {
         };
     }
     static async batchUpdateResponseScores(updates) {
-        const results = await Promise.allSettled(updates.map((update) => this.updateResponseScores({
-            responseId: update.responseId,
-            scores: update.scores,
-        })));
+        const results = await Promise.allSettled(updates.map(async (update) => {
+            if (update.scores && Array.isArray(update.scores) && update.scores.length > 0) {
+                return this.updateResponseScores({
+                    responseId: update.responseId,
+                    scores: update.scores,
+                });
+            }
+            else if (typeof update.score === "number") {
+                const result = await Response_model_1.default.updateOne({ _id: update.responseId }, {
+                    $set: {
+                        totalScore: update.score,
+                        completionStatus: Response_model_1.ResponseCompletionStatus.completed,
+                    },
+                });
+                if (result.matchedCount === 0)
+                    throw new Error("Response not found");
+                return { success: true, totalScore: update.score };
+            }
+            else {
+                throw new Error("Either scores array or total score must be provided");
+            }
+        }));
         const successful = results.filter((r) => r.status === "fulfilled").length;
         const failed = results.filter((r) => r.status === "rejected").length;
         return {
@@ -425,11 +435,14 @@ class ResponseProcessingService {
         };
     }
     static async recalculateResponseTotalScore(responseId) {
-        const response = await Response_model_1.default.findById(responseId).select("responseset totalScore");
+        const response = await Response_model_1.default.findById(responseId).select("responseset totalScore formId");
         if (!response) {
             throw new Error("Response not found");
         }
-        const calculatedTotal = response.responseset.reduce((sum, item) => sum + (item.score || 0), 0);
+        const formContents = await Content_model_1.default.find({ formId: response.formId })
+            .select("_id score isBonusScore useChildScoreSum useSharedScore isStrictSharedScore parentcontent")
+            .lean();
+        const calculatedTotal = (0, ConditionalScoringService_1.calculateResponseTotal)(response.responseset, formContents);
         if (calculatedTotal !== response.totalScore) {
             response.totalScore = calculatedTotal;
             await response.save({ validateBeforeSave: false });

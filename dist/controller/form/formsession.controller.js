@@ -47,10 +47,12 @@ const User_model_1 = __importDefault(require("../../model/User.model"));
 const bcrypt_1 = require("bcrypt");
 const Usersession_model_1 = __importDefault(require("../../model/Usersession.model"));
 const Response_model_1 = __importDefault(require("../../model/Response.model"));
+const cookieHelper_1 = require("../../utilities/cookieHelper");
+const env_1 = require("../../utilities/env");
 class FormsessionService {
     static respondentLoginSchema = zod_1.z.object({
         formId: zod_1.z.string().min(1),
-        email: zod_1.z.string().email().optional(),
+        email: zod_1.z.email().optional(),
         rememberMe: zod_1.z.boolean().optional(),
         name: zod_1.z.string().optional(),
         password: zod_1.z.string().optional(),
@@ -58,7 +60,7 @@ class FormsessionService {
         existed: zod_1.z.string().optional(),
     });
     static sendEmailSchema = zod_1.z.object({
-        respondentEmail: zod_1.z.string().email(),
+        respondentEmail: zod_1.z.email(),
         removeCode: zod_1.z.string().min(1),
         formId: zod_1.z.string().optional(),
     });
@@ -153,9 +155,9 @@ class FormsessionService {
             if (isSessionActive) {
                 if (isAccessActive) {
                     try {
-                        const [removeCode] = await Promise.all([
-                            this.GenerateUniqueRemoveCode({ formsession: Formsession_model_1.default }),
-                        ]);
+                        const removeCode = await this.GenerateUniqueRemoveCode({
+                            formsession: Formsession_model_1.default,
+                        });
                         await Promise.all([
                             Formsession_model_1.default.updateOne({ session_id: existingSession.session_id }, { removeCode }),
                             this.SendRemovalEmail({
@@ -228,12 +230,10 @@ class FormsessionService {
         }
     }
     static setCookie(res, sessionId, cookie, expiredAt) {
-        const cookieOptions = {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === "PROD",
+        const cookieOptions = (0, cookieHelper_1.getCookieOptions)({
             sameSite: "strict",
             maxAge: expiredAt ? expiredAt.getTime() - Date.now() : undefined,
-        };
+        });
         res.cookie(cookie ?? process.env.RESPONDENT_COOKIE, sessionId, cookieOptions);
     }
     /**
@@ -248,20 +248,13 @@ class FormsessionService {
         if (!process.env.RESPONDENT_TOKEN_JWT_SECRET ||
             !process.env.ACCESS_RESPONDENT_COOKIE ||
             !process.env.RESPONDENT_COOKIE) {
-            return res.status(500).json({
-                success: false,
-                status: 500,
-                message: "Server configuration error",
-            });
+            (0, helper_1.SendResponse)(res, 500);
+            return;
         }
         const validationResult = this.respondentLoginSchema.safeParse(req.body);
         if (!validationResult.success) {
-            return res.status(400).json({
-                success: false,
-                status: 400,
-                message: "Validation failed",
-                errors: validationResult.error.errors,
-            });
+            (0, helper_1.SendResponse)(res, 400);
+            return;
         }
         const { formId, email, password, rememberMe, isGuest, name, existed } = validationResult.data;
         try {
@@ -275,56 +268,55 @@ class FormsessionService {
                     : Promise.resolve(null),
             ]);
             if (!form) {
-                return res.status(400).json({
-                    success: false,
-                    status: 400,
-                    message: "Form not found",
-                });
+                (0, helper_1.SendResponse)(res, 404, undefined, "Form not found");
+                return;
             }
             if (!form.setting?.acceptResponses) {
-                return res.status(403).json({
-                    success: false,
-                    status: 403,
-                    message: "Form is closed",
-                });
+                (0, helper_1.SendResponse)(res, 403, undefined, "Form is closed");
+                return;
             }
             if (form.type === Form_model_1.TypeForm.Normal) {
-                return res.status(204).json({
-                    success: true,
-                    status: 204,
-                    message: "Normal form type",
-                });
+                (0, helper_1.SendResponse)(res, 204);
+                return;
             }
             // Validate guest access
             if (isGuest && !form.setting?.acceptGuest) {
-                return res.status(403).json({
-                    success: false,
-                    status: 403,
-                    message: "Form does not accept guest",
-                });
+                (0, helper_1.SendResponse)(res, 403, undefined, "Form don't accept guest");
+                return;
             }
-            if (!isGuest && !existed) {
+            // Three ways in, each with its own proof:
+            //  existed === "1" – the user's own logged-in session (checked below)
+            //  isGuest         – a guest email, only on forms that allow guests
+            //  otherwise       – email and password
+            // Any other value of `existed` is refused: before, it skipped the
+            // password check and logged in as whatever email was sent.
+            if (existed !== undefined && existed !== "1") {
+                (0, helper_1.SendResponse)(res, 400);
+                return;
+            }
+            const isExistedLogin = existed === "1";
+            if (!isExistedLogin && !email) {
+                (0, helper_1.SendResponse)(res, 400);
+                return;
+            }
+            if (isExistedLogin &&
+                !req.cookies[process.env.REFRESH_TOKEN_COOKIE]) {
+                (0, helper_1.SendResponse)(res, 401);
+                return;
+            }
+            if (!isGuest && !isExistedLogin) {
                 if (!password) {
-                    return res.status(400).json({
-                        success: false,
-                        status: 400,
-                        message: "Password required",
-                    });
+                    (0, helper_1.SendResponse)(res, 400);
+                    return;
                 }
                 if (!userData) {
-                    return res.status(401).json({
-                        success: false,
-                        status: 401,
-                        message: "Incorrect Credential",
-                    });
+                    (0, helper_1.SendResponse)(res, 401);
+                    return;
                 }
                 const isValidPassword = (0, bcrypt_1.compareSync)(password, userData.password);
                 if (!isValidPassword) {
-                    return res.status(401).json({
-                        success: false,
-                        status: 401,
-                        message: "Incorrect Credential",
-                    });
+                    (0, helper_1.SendResponse)(res, 401);
+                    return;
                 }
             }
             let expiredAt = rememberMe
@@ -334,16 +326,14 @@ class FormsessionService {
             //  Generate tokens in parallel
             let session_id;
             let access_id;
-            let isExistedLogin = existed === "1";
             let existedUserRefreshToken = isExistedLogin &&
                 req.cookies[process.env.REFRESH_TOKEN_COOKIE];
             //Check if the registered login as guest
             if (isGuest) {
                 const registeredUser = await User_model_1.default.findOne({ email });
                 if (registeredUser) {
-                    return res
-                        .status(400)
-                        .json((0, helper_1.ReturnCode)(400, "User exist please login as user"));
+                    (0, helper_1.SendResponse)(res, 400, undefined, "User exist please login as user");
+                    return;
                 }
             }
             //Check usersession if existed login
@@ -359,11 +349,14 @@ class FormsessionService {
                     .select("expireAt user")
                     .populate("user")
                     .lean();
-                if (!isUser || !isUser.user?.email)
-                    return res.status(401).json((0, helper_1.ReturnCode)(401));
+                if (!isUser || !isUser.user?.email) {
+                    (0, helper_1.SendResponse)(res, 401);
+                    return;
+                }
                 if (isUser.expireAt <= new Date()) {
                     await Usersession_model_1.default.deleteOne({ _id: isUser._id });
-                    return res.status(401).json((0, helper_1.ReturnCode)(401));
+                    (0, helper_1.SendResponse)(res, 401);
+                    return;
                 }
                 existedUserRefreshToken = {
                     ...isVerified,
@@ -419,17 +412,8 @@ class FormsessionService {
                 ]);
             }
             catch (tokenError) {
-                return res.status(500).json({
-                    success: false,
-                    status: 500,
-                    message: "Failed to generate session tokens",
-                    error: "TOKEN_GENERATION_ERROR",
-                    details: process.env.NODE_ENV === "DEV"
-                        ? tokenError instanceof Error
-                            ? tokenError.message
-                            : String(tokenError)
-                        : undefined,
-                });
+                (0, helper_1.SendResponse)(res, 500);
+                return;
             }
             await Formsession_model_1.default.create({
                 form: new mongoose_1.Types.ObjectId(formId),
@@ -456,18 +440,7 @@ class FormsessionService {
             });
         }
         catch (error) {
-            console.error("RespondentLogin error:", error);
-            return res.status(500).json({
-                success: false,
-                status: 500,
-                message: "Internal server error during login",
-                error: "INTERNAL_SERVER_ERROR",
-                details: process.env.NODE_ENV === "DEV"
-                    ? error instanceof Error
-                        ? error.message
-                        : String(error)
-                    : undefined,
-            });
+            (0, helper_1.SendResponse)(res, 500);
         }
     };
     //   Replace all active session with new one
@@ -483,7 +456,7 @@ class FormsessionService {
             });
         }
         const { code } = req.params;
-        const { skiplogin, verify } = req.query;
+        const { skiplogin, verify } = (req.query || {});
         if (!code)
             return res.status(404).json((0, helper_1.ReturnCode)(404));
         if (verify && !Number(parseInt(verify, 10)) && verify !== "1")
@@ -523,11 +496,7 @@ class FormsessionService {
             }
             if (isSkipAutoLogin === 1) {
                 await Formsession_model_1.default.deleteOne({ _id: formsession._id }).lean();
-                const clearOptions = {
-                    httpOnly: true,
-                    secure: process.env.NODE_ENV === "PROD",
-                    sameSite: "strict",
-                };
+                const clearOptions = (0, cookieHelper_1.getClearCookieOptions)({ sameSite: "strict" });
                 res.clearCookie(process.env.RESPONDENT_COOKIE, clearOptions);
                 res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE, clearOptions);
                 return res.status(200).json((0, helper_1.ReturnCode)(200, "Session Terminated"));
@@ -551,11 +520,7 @@ class FormsessionService {
                 expiredAt,
                 $unset: { removeCode: 1 },
             }).lean();
-            const cookieOptions = {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === "PROD",
-                sameSite: "strict",
-            };
+            const cookieOptions = (0, cookieHelper_1.getCookieOptions)({ sameSite: "strict" });
             // Set main session cookie
             res.cookie(process.env.RESPONDENT_COOKIE, newUniqueSessionId, {
                 ...cookieOptions,
@@ -579,11 +544,7 @@ class FormsessionService {
         try {
             await Formsession_model_1.default.deleteOne({ session_id: req.formsession?.sub });
             // Clear cookies with the same options used when setting them
-            const cookieOptions = {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === "PROD",
-                sameSite: "strict",
-            };
+            const cookieOptions = (0, cookieHelper_1.getClearCookieOptions)({ sameSite: "strict" });
             // Clear both respondent cookies
             res.clearCookie(process.env.RESPONDENT_COOKIE, cookieOptions);
             res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE, cookieOptions);
@@ -638,8 +599,9 @@ class FormsessionService {
             //Refresh token expired or invalid
             if (extractedToken.isExpired || !extractedToken.data) {
                 //Clear invalid session
-                res.clearCookie(process.env.RESPONDENT_COOKIE);
-                res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE);
+                const clearOpts = (0, cookieHelper_1.getClearCookieOptions)({ sameSite: "strict" });
+                res.clearCookie(process.env.RESPONDENT_COOKIE, clearOpts);
+                res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE, clearOpts);
                 await Formsession_model_1.default.deleteOne({ session_id: respondentCookie });
                 return res.status(401).json((0, helper_1.ReturnCode)(401, "Session expired"));
             }
@@ -681,7 +643,7 @@ class FormsessionService {
     };
     static ExtractToken = ({ token, customSecret, }) => {
         try {
-            const isValid = jsonwebtoken_1.default.verify(token, customSecret ?? (process.env.RESPONDENT_TOKEN_JWT_SECRET || "secret"));
+            const isValid = jsonwebtoken_1.default.verify(token, customSecret ?? (0, env_1.getSecret)("RESPONDENT_TOKEN_JWT_SECRET"));
             if (isValid) {
                 return { data: isValid };
             }
@@ -740,7 +702,7 @@ class FormsessionService {
         if (!validationResult.success) {
             return res.status(400).json({
                 ...(0, helper_1.ReturnCode)(400, "Invalid request parameters"),
-                errors: validationResult.error.errors,
+                errors: validationResult.error.issues,
             });
         }
         try {

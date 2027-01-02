@@ -158,6 +158,22 @@ describe("RespondentTrackingService - Request Object & Tracking", () => {
       );
     });
 
+    test("matches by email only when there is one, else by device and IP", async () => {
+      (FormResponse.findOne as jest.Mock).mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      const device = { formId, respondentIP: "ip", respondentFingerprint: "fp" };
+
+      await RespondentTrackingService.checkRespondentExists({ ...device, respondentEmail: "a@example.com" });
+      await RespondentTrackingService.checkRespondentExists(device);
+
+      const queries = (FormResponse.findOne as jest.Mock).mock.calls.map(([q]) => q.$or);
+      expect(queries).toEqual([
+        [{ respondentEmail: "a@example.com" }],
+        [{ respondentIP: "ip" }, { respondentFingerprint: "fp" }],
+      ]);
+    });
+
     test("returns undefined hasResponded if no match found", async () => {
       (FormResponse.findOne as jest.Mock).mockReturnValue({
         lean: jest.fn().mockResolvedValue(null),

@@ -37,7 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const form_response_controller_1 = require("./form_response.controller");
-const Response_model_1 = __importDefault(require("../../model/Response.model"));
+const Response_model_1 = __importStar(require("../../model/Response.model"));
 const Form_model_1 = __importStar(require("../../model/Form.model"));
 const Content_model_1 = __importStar(require("../../model/Content.model"));
 const EmailService_1 = __importDefault(require("../../services/EmailService"));
@@ -167,8 +167,8 @@ const buildQuestionsHtml = (processedResponseSet, form) => `
     const hasScore = question.score !== undefined && question.score > 0;
     return `
           <div class="question-item" style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; margin-bottom: 15px;">
-            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
-              <span style="background-color: #dbeafe; color: #1e40af; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: bold;">Q${question.questionId}</span>
+            <div style="margin-bottom: 10px;">
+              <span style="background-color: #dbeafe; color: #1e40af; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; margin-right: 10px;">Q${question.questionId}</span>
               <span style="background-color: #e0e7ff; color: #4338ca; padding: 4px 10px; border-radius: 4px; font-size: 11px;">${question.type || "Unknown"}</span>
             </div>
             <div style="margin: 12px 0;">
@@ -188,7 +188,7 @@ const buildQuestionsHtml = (processedResponseSet, form) => `
               </div>
             ` : ""}
             ${hasScore && resp.score !== undefined ? `
-              <div style="text-align: right; margin-top: 10px; color: #7c3aed; font-weight: bold;">Score: ${resp.score} / ${question.score || 0}</div>
+              <div style="text-align: right; margin-top: 10px; color: #7c3aed; font-weight: bold;">Score: ${resp.splitScore ?? resp.score} / ${resp.splitMaxScore ?? (question.score || 0)}</div>
             ` : ""}
             ${resp.comment ? `
               <div style="background-color: #fef3c7; border-left: 3px solid #f59e0b; padding: 12px; margin-top: 10px; border-radius: 4px;">
@@ -229,8 +229,8 @@ const buildEmailHtml = (params) => {
 
                   <table width="100%" cellpadding="20" cellspacing="0" style="background-color: white; border: 2px solid #f59e0b; border-radius: 8px; margin: 20px 0;">
                     <tr>
-                      <td style="text-align: center;">
-                        <div style="font-size: 36px; font-weight: bold; color: #f59e0b; margin-bottom: 10px;">${totalScore}</div>
+                      <td align="center" style="text-align: center;">
+                        <div style="font-size: 36px; line-height: 1.2; font-weight: bold; color: #f59e0b; margin-bottom: 10px;">${totalScore}</div>
                         <p style="margin: 0; color: #4b5563;">Your Current Score</p>
                       </td>
                     </tr>
@@ -351,6 +351,17 @@ class FormResponseReturnController extends form_response_controller_1.FormRespon
                     console.warn(`Failed to send return email to ${response.respondentEmail}`);
                 }
             }));
+            const validResponseObjectIds = responseIds
+                .filter((id) => (0, formHelpers_1.isValidObjectIdString)(id))
+                .map((id) => new mongoose_1.Types.ObjectId(id));
+            await Response_model_1.default.updateMany({ _id: { $in: validResponseObjectIds } }, {
+                $set: {
+                    isReturned: true,
+                    isCompleted: true,
+                    returnedAt: new Date(),
+                    completionStatus: Response_model_1.ResponseCompletionStatus.completed,
+                },
+            });
             return res.status(200).json((0, helper_1.ReturnCode)(200));
         }
         catch (error) {

@@ -11,6 +11,9 @@ const UserSchema = new mongoose_1.Schema({
     email: {
         type: String,
         required: true,
+        // One account per address. Creating this index fails while duplicate
+        // emails exist in the collection: remove those first.
+        unique: true,
     },
     name: {
         type: String,
@@ -30,6 +33,28 @@ const UserSchema = new mongoose_1.Schema({
     code: {
         type: String,
         default: null,
+        select: false,
+    },
+    codePurpose: {
+        type: String,
+        enum: ["password-reset", "email-change", null],
+        default: null,
+        select: false,
+    },
+    codeExpiresAt: {
+        type: Date,
+        default: null,
+        select: false,
+    },
+    codeAttempts: {
+        type: Number,
+        default: 0,
+        select: false,
+    },
+    pendingEmail: {
+        type: String,
+        default: null,
+        select: false,
     },
 });
 const User = (0, mongoose_1.model)("User", UserSchema);

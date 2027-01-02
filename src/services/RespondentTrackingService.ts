@@ -63,13 +63,14 @@ export class RespondentTrackingService {
 
     const orConditions: Record<string, unknown>[] = [];
 
-    if (respondentEmail)
-      orConditions.push({
-        respondentEmail,
-      });
-    if (respondentIP) orConditions.push({ respondentIP });
-
-    if (respondentFingerprint) orConditions.push({ respondentFingerprint });
+    // A known email identifies the respondent. Device and IP are only used
+    // without one: people on the same network or device model share them.
+    if (respondentEmail) {
+      orConditions.push({ respondentEmail });
+    } else {
+      if (respondentIP) orConditions.push({ respondentIP });
+      if (respondentFingerprint) orConditions.push({ respondentFingerprint });
+    }
 
     if (orConditions.length === 0) return { hasResponded: undefined };
 
@@ -112,30 +113,8 @@ export class RespondentTrackingService {
         acceptLanguage: browserFingerprint.acceptLanguage,
         acceptEncoding: browserFingerprint.acceptEncoding,
       },
-      sessionId: (req as any).session?.id || (req as any).sessionID,
       fingerprintStrength,
     };
-  }
-
-  static isTrackingReliable(trackingData: TrackingData): boolean {
-    return (
-      trackingData.fingerprintStrength >= 60 &&
-      trackingData.ip !== "unknown" &&
-      trackingData.ip.length > 0
-    );
-  }
-
-  static getTrackingDescription(result: RespondentTrackingResult): string {
-    switch (result.trackingMethod) {
-      case "fingerprint":
-        return `Response detected using browser fingerprint (strength: ${result.fingerprintStrength}%)`;
-      case "ip":
-        return `Response detected using IP address: ${result.ipAddress}`;
-      case "none":
-        return "No previous response detected";
-      default:
-        return "Unknown tracking method";
-    }
   }
 
   static createSubmissionWithTracking(
@@ -149,7 +128,6 @@ export class RespondentTrackingService {
       respondentFingerprint: trackingData.fingerprint,
       respondentIP: hashedIP,
       deviceInfo: trackingData.deviceInfo,
-      respondentSessionId: trackingData.sessionId,
       fingerprintStrength: trackingData.fingerprintStrength,
     };
   }

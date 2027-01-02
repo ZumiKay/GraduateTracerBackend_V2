@@ -33,9 +33,11 @@ export class FingerprintService {
     };
 
     return {
-      userAgent: getHeaderValue(req.headers["user-agent"]),
-      acceptLanguage: getHeaderValue(req.headers["accept-language"]),
-      acceptEncoding: getHeaderValue(req.headers["accept-encoding"]),
+      userAgent: getHeaderValue(req.headers["user-agent"]) || "unknown",
+      acceptLanguage:
+        getHeaderValue(req.headers["accept-language"]) || "unknown",
+      acceptEncoding:
+        getHeaderValue(req.headers["accept-encoding"]) || "unknown",
       screen: getHeaderValue(req.headers["x-screen-resolution"]),
       timezone: getHeaderValue(req.headers["x-timezone"]),
       platform: getHeaderValue(req.headers["x-platform"]),
@@ -60,36 +62,6 @@ export class FingerprintService {
       (req as any).ip ||
       "unknown"
     );
-  }
-
-  static generateTrackingData(req: Request): {
-    fingerprint: string;
-    ip: string;
-    deviceInfo: BrowserFingerprint;
-    sessionId?: string;
-  } {
-    const clientIP = this.getClientIP(req);
-    const browserFingerprint = this.extractFingerprintFromRequest(req);
-    const fingerprintHash = this.generateFingerprint(browserFingerprint);
-
-    return {
-      fingerprint: fingerprintHash,
-      ip: clientIP,
-      deviceInfo: browserFingerprint,
-      sessionId: (req as any).session?.id || (req as any).sessionID,
-    };
-  }
-
-  static validateFingerprint(fingerprint: BrowserFingerprint): boolean {
-    // Basic validation - ensure we have some identifying information
-    const hasUserAgent =
-      fingerprint.userAgent && fingerprint.userAgent.length > 10;
-    const hasLanguage =
-      fingerprint.acceptLanguage && fingerprint.acceptLanguage.length > 0;
-    const hasEncoding =
-      fingerprint.acceptEncoding && fingerprint.acceptEncoding.length > 0;
-
-    return Boolean(hasUserAgent && (hasLanguage || hasEncoding));
   }
 
   static getFingerprintStrength(fingerprint: BrowserFingerprint): number {

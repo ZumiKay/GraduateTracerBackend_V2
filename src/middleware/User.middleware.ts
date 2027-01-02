@@ -1,9 +1,10 @@
-import { NextFunction, RequestHandler, Response } from "express";
+import { NextFunction, Response } from "express";
 import { CustomRequest, UserToken } from "../types/customType";
 import { ReturnCode } from "../utilities/helper";
 import JWT, { JsonWebTokenError } from "jsonwebtoken";
 import Usersession from "../model/Usersession.model";
 import authenicationController from "../controller/auth/authenication.controller";
+import { getSecret } from "../utilities/env";
 
 // ==================== Types & Enums ====================
 
@@ -33,11 +34,6 @@ interface VerifiedTokenResult {
   isExpired: boolean;
   data?: TokenPayload;
 }
-
-const TOKEN_CONFIG = {
-  ACCESS_TOKEN_EXPIRY: "30m",
-  ACCESS_TOKEN_EXPIRY_MINUTES: 30,
-} as const;
 
 const ERROR_MESSAGES = {
   NO_ACCESS_TOKEN: "No access token provided",
@@ -82,7 +78,7 @@ class AuthenticateMiddleWare {
     try {
       const decoded = JWT.verify(
         token,
-        process.env.JWT_SECRET ?? "secret",
+        getSecret("JWT_SECRET"),
       ) as TokenPayload;
 
       return {

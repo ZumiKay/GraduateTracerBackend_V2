@@ -29,14 +29,17 @@ class RespondentTrackingService {
     static async checkRespondentExists(respondentData) {
         const { formId, respondentFingerprint, respondentIP, respondentEmail } = respondentData;
         const orConditions = [];
-        if (respondentEmail)
-            orConditions.push({
-                respondentEmail,
-            });
-        if (respondentIP)
-            orConditions.push({ respondentIP });
-        if (respondentFingerprint)
-            orConditions.push({ respondentFingerprint });
+        // A known email identifies the respondent. Device and IP are only used
+        // without one: people on the same network or device model share them.
+        if (respondentEmail) {
+            orConditions.push({ respondentEmail });
+        }
+        else {
+            if (respondentIP)
+                orConditions.push({ respondentIP });
+            if (respondentFingerprint)
+                orConditions.push({ respondentFingerprint });
+        }
         if (orConditions.length === 0)
             return { hasResponded: undefined };
         const existingResponse = await Response_model_1.default.findOne({ formId, $or: orConditions }, { _id: 1, maxScore: 1, totalScore: 1 }).lean();
@@ -68,7 +71,6 @@ class RespondentTrackingService {
                 acceptLanguage: browserFingerprint.acceptLanguage,
                 acceptEncoding: browserFingerprint.acceptEncoding,
             },
-            sessionId: req.session?.id || req.sessionID,
             fingerprintStrength,
         };
     }
@@ -97,7 +99,6 @@ class RespondentTrackingService {
             respondentFingerprint: trackingData.fingerprint,
             respondentIP: hashedIP,
             deviceInfo: trackingData.deviceInfo,
-            respondentSessionId: trackingData.sessionId,
             fingerprintStrength: trackingData.fingerprintStrength,
         };
     }

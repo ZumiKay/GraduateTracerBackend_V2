@@ -56,8 +56,18 @@ class QuestionService {
         if (this.efficientChangeDetection(existingContent, data)) {
             if (title)
                 await Form_model_1.default.updateOne({ _id: formId }, { title });
-            return { success: true, noChanges: true, message: "No changes detected" };
+            const currentForm = await Form_model_1.default.findById(formId)
+                .select("pageVersions")
+                .lean();
+            return {
+                success: true,
+                noChanges: true,
+                message: "No changes detected",
+                version: (0, formHelpers_1.getPageVersion)(currentForm, page),
+            };
         }
+        // Step 3.1: Shared score: children are always worth the parent's score
+        data = this.applySharedScoreToChildren(data, existingContent);
         // Step 4: Generate IDs for new questions
         const { questionIdMap, newIds } = this.generateNewQuestionIds(data);
         // Step 5: Validate child question scores
@@ -67,6 +77,26 @@ class QuestionService {
                 success: false,
                 statusCode: 400,
                 message: "Score Validation Error",
+            };
+        }
+        // Step 5.1: Claim the next page version. Fails when another save changed
+        // this page after the client loaded it, so a stale copy can never
+        // overwrite or delete someone else's work.
+        const claim = await this.claimPageVersion(formId, page, payload.version);
+        if (!claim.success) {
+            const latestContent = await this.fetchUpdatedContent(formId, page);
+            const lastIdx = await (0, formHelpers_1.getLastQuestionIdx)(formId, page);
+            return {
+                success: false,
+                statusCode: 409,
+                message: "This page was changed by someone else",
+                conflict: {
+                    version: claim.version,
+                    data: (0, helper_1.AddQuestionNumbering)({
+                        questions: latestContent,
+                        lastIdx,
+                    }),
+                },
             };
         }
         // Step 6: Build bulk operations for upsert
@@ -102,7 +132,31 @@ class QuestionService {
                 lastIdx: lastQuestionIdx,
             }),
             message: "Saved Completed",
+            version: claim.version,
         };
+    }
+    /**
+     * Atomically bumps a page's content version.
+     * When `expected` is given, the bump only happens if the stored version
+     * still equals it (compare-and-set); otherwise the current version is
+     * returned with success=false.
+     */
+    static async claimPageVersion(formId, page, expected) {
+        const key = `pageVersions.${page}`;
+        const filter = { _id: formId };
+        if (typeof expected === "number") {
+            // Forms saved before versioning have no stored value: treat it as 0
+            filter.$or =
+                expected === 0
+                    ? [{ [key]: 0 }, { [key]: { $exists: false } }]
+                    : [{ [key]: expected }];
+        }
+        const updated = await Form_model_1.default.findOneAndUpdate(filter, { $inc: { [key]: 1 } }, { new: true, projection: { pageVersions: 1 } }).lean();
+        if (updated) {
+            return { success: true, version: (0, formHelpers_1.getPageVersion)(updated, page) };
+        }
+        const current = await Form_model_1.default.findById(formId).select("pageVersions").lean();
+        return { success: false, version: (0, formHelpers_1.getPageVersion)(current, page) };
     }
     /**
      * Delete Question
@@ -115,8 +169,9 @@ class QuestionService {
                 message: "Invalid request payload",
             };
         }
-        const tobeDelete = await Content_model_1.default.findById(id)
-            .select("conditional score")
+        // Scoped to the form so access to one form can't delete another's content
+        const tobeDelete = await Content_model_1.default.findOne({ _id: id, formId })
+            .select("conditional score page")
             .lean();
         if (!tobeDelete) {
             return { success: false, statusCode: 400, message: "Content not found" };
@@ -134,6 +189,16 @@ class QuestionService {
             operations.push(Content_model_1.default.deleteMany({ _id: { $in: conditionalIds } }), Form_model_1.default.updateOne({ _id: formId }, { $pull: { contentIds: { $in: conditionalIds } } }));
         }
         await Promise.all(operations);
+        // Content changed: stale copies of this page must not save over it
+        if (typeof tobeDelete.page === "number") {
+            const claim = await this.claimPageVersion(formId, tobeDelete.page);
+            return {
+                success: true,
+                message: "Question Deleted",
+                page: tobeDelete.page,
+                version: claim.version,
+            };
+        }
         return { success: true, message: "Question Deleted" };
     }
     /**
@@ -213,6 +278,60 @@ class QuestionService {
         });
         return { questionIdMap, newIds };
     }
+    /**
+     * Questions with a shared score: each child gets the parent's score, and
+     * distributed score is switched off (children can't both equal and add up
+     * to the parent's score). Flags missing from `data` (the Question tab sends
+     * no score fields) are read from the saved copy.
+     */
+    static applySharedScoreToChildren(data, existingContent) {
+        const existingById = new Map();
+        for (const item of existingContent) {
+            if (item._id)
+                existingById.set(item._id.toString(), item);
+        }
+        const merged = (item) => {
+            const saved = item._id ? existingById.get(item._id.toString()) : undefined;
+            return {
+                useSharedScore: item.useSharedScore ?? saved?.useSharedScore,
+                isBonusScore: item.isBonusScore ?? saved?.isBonusScore,
+                score: item.score ?? saved?.score,
+            };
+        };
+        if (!data.some((item) => merged(item).useSharedScore))
+            return data;
+        const findParent = (child) => {
+            const ref = child.parentcontent;
+            if (!ref)
+                return undefined;
+            if (ref.qId) {
+                const byId = data.find((q) => q._id?.toString() === ref.qId.toString());
+                if (byId)
+                    return byId;
+                return existingById.get(ref.qId.toString());
+            }
+            return ref.qIdx !== undefined
+                ? data.find((q) => q.qIdx === ref.qIdx)
+                : undefined;
+        };
+        return data.map((item) => {
+            let next = item;
+            const own = merged(item);
+            if (own.useSharedScore && !own.isBonusScore && item.useChildScoreSum) {
+                next = { ...next, useChildScoreSum: false };
+            }
+            const parent = findParent(item);
+            if (parent) {
+                const parentFlags = merged(parent);
+                if (parentFlags.useSharedScore &&
+                    !parentFlags.isBonusScore &&
+                    next.score !== (parentFlags.score ?? 0)) {
+                    next = { ...next, score: parentFlags.score ?? 0 };
+                }
+            }
+            return next;
+        });
+    }
     static validateChildQuestionScores(data, existingContent) {
         const combinedByKey = new Map();
         for (const item of existingContent) {
@@ -233,7 +352,9 @@ class QuestionService {
                         const childScoreSum = data.reduce((sum, child) => {
                             const isChild = item.conditional?.find((c) => (c.contentId &&
                                 c.contentId.toString() === child._id?.toString()) ||
-                                (c.contentIdx !== undefined && c.contentIdx === child.qIdx));
+                                (c.contentIdx !== undefined &&
+                                    (c.contentIdx === child.qIdx ||
+                                        data[c.contentIdx] === child)));
                             return isChild ? sum + (child.score ?? 0) : sum;
                         }, 0);
                         if (childScoreSum !== item.score) {
@@ -243,7 +364,9 @@ class QuestionService {
                     else {
                         const isWrongScore = data.some((child) => item.conditional?.find((c) => (c.contentId &&
                             c.contentId.toString() === child._id?.toString()) ||
-                            (c.contentIdx !== undefined && c.contentIdx === child.qIdx)) &&
+                            (c.contentIdx !== undefined &&
+                                (c.contentIdx === child.qIdx ||
+                                    data[c.contentIdx] === child))) &&
                             child.score &&
                             item.score &&
                             child.score > item.score);
@@ -278,7 +401,14 @@ class QuestionService {
         return conditional
             .map((cond) => {
             if (!cond.contentId && cond.contentIdx !== undefined) {
-                const referencedId = data[cond.contentIdx]?._id || questionIdMap.get(cond.contentIdx);
+                let referencedId = data[cond.contentIdx]?._id || questionIdMap.get(cond.contentIdx);
+                if (!referencedId) {
+                    const idxByQIdx = data.findIndex((q) => q.qIdx === cond.contentIdx);
+                    if (idxByQIdx !== -1) {
+                        referencedId =
+                            data[idxByQIdx]?._id || questionIdMap.get(idxByQIdx);
+                    }
+                }
                 if (referencedId) {
                     return { ...cond, contentId: referencedId };
                 }
@@ -294,14 +424,28 @@ class QuestionService {
     static processParentContent(parentcontent, data, questionIdMap) {
         if (!parentcontent)
             return undefined;
-        // If qId already exists and is valid, return as-is
+        // If qId already exists and is valid, populate qIdx if missing
         if (parentcontent.qId && parentcontent.qId.length > 0) {
+            if (parentcontent.qIdx === undefined) {
+                const parentQuestion = data.find((q) => q._id?.toString() === parentcontent.qId?.toString());
+                if (parentQuestion &&
+                    typeof parentQuestion.qIdx === "number" &&
+                    !isNaN(parentQuestion.qIdx)) {
+                    return {
+                        ...parentcontent,
+                        qIdx: parentQuestion.qIdx,
+                    };
+                }
+            }
             return parentcontent;
         }
         // If qIdx exists, resolve it to the parent's _id
-        if (parentcontent.qIdx !== undefined) {
-            // Find the parent question by qIdx
-            const parentIndex = data.findIndex((q) => q.qIdx === parentcontent.qIdx);
+        if (parentcontent.qIdx !== undefined && !isNaN(parentcontent.qIdx)) {
+            // Find the parent question by qIdx or array index
+            let parentIndex = data.findIndex((q) => q.qIdx === parentcontent.qIdx);
+            if (parentIndex === -1 && parentcontent.qIdx < data.length) {
+                parentIndex = parentcontent.qIdx;
+            }
             if (parentIndex !== -1) {
                 const parentQuestion = data[parentIndex];
                 // Get parent's _id (either existing or newly generated)
@@ -310,6 +454,10 @@ class QuestionService {
                     return {
                         ...parentcontent,
                         qId: parentId.toString(),
+                        qIdx: typeof parentQuestion.qIdx === "number" &&
+                            !isNaN(parentQuestion.qIdx)
+                            ? parentQuestion.qIdx
+                            : parentcontent.qIdx,
                     };
                 }
             }
@@ -326,12 +474,14 @@ class QuestionService {
             if (eq._id) {
                 existingMap.set(eq._id.toString(), eq);
             }
-            if (typeof eq.qIdx === "number" && eq.qIdx > maxQIdx) {
+            if (typeof eq.qIdx === "number" && !isNaN(eq.qIdx) && eq.qIdx > maxQIdx) {
                 maxQIdx = eq.qIdx;
             }
         }
         for (const item of data) {
-            if (typeof item.qIdx === "number" && item.qIdx > maxQIdx) {
+            if (typeof item.qIdx === "number" &&
+                !isNaN(item.qIdx) &&
+                item.qIdx > maxQIdx) {
                 maxQIdx = item.qIdx;
             }
         }
@@ -340,10 +490,12 @@ class QuestionService {
             const documentId = _id || questionIdMap.get(index);
             const existingItem = _id ? existingMap.get(_id.toString()) : undefined;
             let qIdx;
-            if (typeof item.qIdx === "number") {
+            if (typeof item.qIdx === "number" && !isNaN(item.qIdx)) {
                 qIdx = item.qIdx;
             }
-            else if (existingItem && typeof existingItem.qIdx === "number") {
+            else if (existingItem &&
+                typeof existingItem.qIdx === "number" &&
+                !isNaN(existingItem.qIdx)) {
                 qIdx = existingItem.qIdx;
             }
             else {
@@ -354,7 +506,8 @@ class QuestionService {
             const processedParentContent = this.processParentContent(rest.parentcontent, data, questionIdMap);
             return {
                 updateOne: {
-                    filter: { _id: documentId },
+                    // formId in the filter: an _id from another form can never be rewritten
+                    filter: { _id: documentId, formId },
                     update: {
                         $set: {
                             ...rest,
@@ -444,6 +597,14 @@ class QuestionService {
             }));
         }
         await Promise.all(operations);
+    }
+    /**
+     * A page's current questions with display numbering, as the editor shows them.
+     */
+    static async fetchNumberedPage(formId, page) {
+        const content = await this.fetchUpdatedContent(formId, page);
+        const lastIdx = await (0, formHelpers_1.getLastQuestionIdx)(formId, page);
+        return (0, helper_1.AddQuestionNumbering)({ questions: content, lastIdx });
     }
     static async fetchUpdatedContent(formId, page) {
         return Content_model_1.default.find({ formId, page }, null, {

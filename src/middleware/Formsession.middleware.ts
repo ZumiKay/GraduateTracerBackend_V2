@@ -15,6 +15,7 @@ import {
 } from "../utilities/helper";
 import FormsessionService from "../controller/form/formsession.controller";
 import { isValidObjectIdString } from "../utilities/formHelpers";
+import { getClearCookieOptions } from "../utilities/cookieHelper";
 
 export interface FormSessionJWTPayloadType extends JwtPayload {
   email: string;
@@ -104,8 +105,9 @@ export default class FormsessionMiddleware {
         const isSession = await Formsession.findOne(sessionQuery).lean();
 
         if (!isSession) {
-          res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE as string);
-          res.clearCookie(process.env.RESPONDENT_COOKIE as string);
+          const clearOpts = getClearCookieOptions({ sameSite: "strict" });
+          res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE as string, clearOpts);
+          res.clearCookie(process.env.RESPONDENT_COOKIE as string, clearOpts);
 
           res.status(401).json(RESPONSES.sessionNotFound());
           return;
@@ -121,9 +123,12 @@ export default class FormsessionMiddleware {
 
         // Renew access tokens if needed happen cuz session token still valid
         if (!verifiedAccessToken) {
+          // Same secret as every other respondent token, so the renewed
+          // token passes verification on the next request
           const newAccessId = GenerateToken(
             { email: isSession.respondentEmail },
             "30m",
+            process.env.RESPONDENT_TOKEN_JWT_SECRET,
           );
 
           // Update both session_id and access_id in database
@@ -217,26 +222,6 @@ export default class FormsessionMiddleware {
       }
     } catch (error) {
       console.error("Verify Respondent Form session error:", error);
-      return res.status(500).json(RESPONSES.internalServerError());
-    }
-  };
-  public static VerifyUserRespondentLogin = async (
-    req: CustomRequest,
-    res: Response,
-    next: NextFunction,
-  ) => {
-    if (!process.env.REFRESH_TOKEN_COOKIE)
-      return res.status(500).json(RESPONSES.missingRefreshTokenConfig());
-
-    const existCookie = req.cookies[process.env.REFRESH_TOKEN_COOKIE];
-    try {
-      if (!existCookie) {
-        return next();
-      }
-
-      await UserMiddleware.VerifyRefreshToken(req, res, next);
-    } catch (error) {
-      console.error("Verify User Response Login error:", error);
       return res.status(500).json(RESPONSES.internalServerError());
     }
   };

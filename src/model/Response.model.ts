@@ -20,6 +20,10 @@ export interface ResponseSetType {
   question: ContentType | Types.ObjectId | string;
   response: ResponseAnswerType | ResponseAnswerReturnType;
   score?: number;
+  // Parent of conditional questions: what `score` counts for, and out of how
+  // much, after the shown children's points are taken out (ConditionalScoringService)
+  splitScore?: number;
+  splitMaxScore?: number;
   comment?: string;
   scoringMethod?: ScoringMethod;
 }
@@ -54,10 +58,15 @@ export interface FormResponseType {
   formId: Types.ObjectId;
   userId?: Types.ObjectId;
   responseset: Array<ResponseSetType>;
+  responseCount?: number;
   maxScore?: number;
   totalScore?: number;
   extraScore?: number;
   isCompleted?: boolean;
+  isReturned?: boolean;
+  returnedAt?: Date;
+  isScoreable?: boolean;
+  isScoreReleased?: boolean;
   submittedAt?: Date | string;
   completionStatus?: ResponseCompletionStatus;
   respondentEmail?: string;
@@ -95,13 +104,14 @@ export enum ScoringMethod {
 
 export interface SubmitionProcessionReturnType {
   maxScore: number;
-  totalScore: number;
+  totalScore?: number;
   extraScore?: number;
   message: string;
   responseId?: string;
   respondentEmail?: string;
   isComplete?: boolean;
   isNonScore?: boolean;
+  isScoreReleased?: boolean;
   hasUnansweredScoredQuestion?: boolean;
 }
 
@@ -118,6 +128,14 @@ const ResponseSetSchema = new Schema<ResponseSetType>({
     required: true,
   },
   score: {
+    type: Number,
+    required: false,
+  },
+  splitScore: {
+    type: Number,
+    required: false,
+  },
+  splitMaxScore: {
     type: Number,
     required: false,
   },
@@ -225,6 +243,14 @@ const ResponseSchema = new Schema<FormResponseType>(
       max: 100,
     },
 
+    isReturned: {
+      type: Boolean,
+      default: false,
+    },
+    returnedAt: {
+      type: Date,
+      required: false,
+    },
     submittedAt: {
       type: Date,
       required: false,
@@ -242,14 +268,9 @@ ResponseSchema.index({ formId: 1, respondentFingerprint: 1 });
 ResponseSchema.index({ formId: 1, respondentIP: 1 });
 ResponseSchema.index({ formId: 1, respondentEmail: 1 });
 
-// Pre-save middleware to calculate total score
-ResponseSchema.pre("save", function (next) {
-  if (this.responseset && this.responseset.length > 0) {
-    this.totalScore = this.responseset.reduce((total, response) => {
-      return total + (response.score || 0);
-    }, 0);
-  }
-});
+// totalScore is not recalculated here: adding up every answer would count a
+// conditional child on top of its parent. ResponseProcessingService sets it
+// with ConditionalScoringService.calculateResponseTotal wherever scores change.
 
 const FormResponse = model("Response", ResponseSchema);
 

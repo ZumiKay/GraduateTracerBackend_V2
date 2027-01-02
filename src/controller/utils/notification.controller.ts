@@ -3,6 +3,7 @@ import { QueryFilter, Types } from "mongoose";
 import Notification, { NotificationType } from "../../model/Notification.model";
 import { CustomRequest } from "../../types/customType";
 import { ReturnCode } from "../../utilities/helper";
+import { ROLE } from "../../model/User.model";
 
 export interface NotificationData {
   userId: string;
@@ -98,19 +99,31 @@ export class NotificationController {
 
   // Get notifications for a user
   public GetNotifications = async (req: CustomRequest, res: Response) => {
-    const { userId } = req.query;
+    const user = req.user;
+    if (!user) {
+      res.status(401).json(ReturnCode(401, "Unauthorized"));
+      return;
+    }
+
+    const requestedUserId = req.query.userId as string | undefined;
+    const targetUserId = requestedUserId || user.sub;
+
+    if (
+      requestedUserId &&
+      requestedUserId !== user.sub &&
+      user.role !== ROLE.ADMIN
+    ) {
+      res.status(403).json(ReturnCode(403, "Access denied"));
+      return;
+    }
+
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 20;
     const unreadOnly = req.query.unreadOnly === "true";
 
     try {
-      if (!userId) {
-        res.status(400).json(ReturnCode(400, "User ID is required"));
-        return;
-      }
-
       const query: QueryFilter<NotificationType> = {
-        userId: new Types.ObjectId(userId as string),
+        userId: new Types.ObjectId(targetUserId),
       };
       if (unreadOnly) {
         query.isRead = false;
@@ -124,7 +137,7 @@ export class NotificationController {
 
       const totalCount = await Notification.countDocuments(query);
       const unreadCount = await Notification.countDocuments({
-        userId: new Types.ObjectId(userId as string),
+        userId: new Types.ObjectId(targetUserId),
         isRead: false,
       });
 
@@ -150,11 +163,25 @@ export class NotificationController {
     res: Response,
   ): Promise<void> => {
     const { notificationId } = req.params;
+    const user = req.user;
+
+    if (!user) {
+      res.status(401).json(ReturnCode(401, "Unauthorized"));
+      return;
+    }
 
     try {
       const notification = await Notification.findById(notificationId);
       if (!notification) {
         res.status(404).json(ReturnCode(404, "Notification not found"));
+        return;
+      }
+
+      if (
+        notification.userId.toString() !== user.sub &&
+        user.role !== ROLE.ADMIN
+      ) {
+        res.status(403).json(ReturnCode(403, "Access denied"));
         return;
       }
 
@@ -177,17 +204,29 @@ export class NotificationController {
     req: CustomRequest,
     res: Response,
   ): Promise<void> => {
-    const { userId } = req.body;
     const user = req.user;
 
+    if (!user) {
+      res.status(401).json(ReturnCode(401, "Unauthorized"));
+      return;
+    }
+
+    const { userId } = req.body;
+    const targetUserId = userId || user.sub;
+
     try {
-      if (!userId || userId !== user?.id?.toString()) {
+      if (
+        userId &&
+        userId !== user.sub &&
+        userId !== (user as any).id?.toString() &&
+        user.role !== ROLE.ADMIN
+      ) {
         res.status(403).json(ReturnCode(403, "Unauthorized"));
         return;
       }
 
       await Notification.updateMany(
-        { userId: new Types.ObjectId(userId), isRead: false },
+        { userId: new Types.ObjectId(targetUserId), isRead: false },
         { isRead: true, readAt: new Date() },
       );
 
@@ -208,10 +247,23 @@ export class NotificationController {
     const { notificationId } = req.params;
     const user = req.user;
 
+    if (!user) {
+      res.status(401).json(ReturnCode(401, "Unauthorized"));
+      return;
+    }
+
     try {
       const notification = await Notification.findById(notificationId);
       if (!notification) {
         res.status(404).json(ReturnCode(404, "Notification not found"));
+        return;
+      }
+
+      if (
+        notification.userId.toString() !== user.sub &&
+        user.role !== ROLE.ADMIN
+      ) {
+        res.status(403).json(ReturnCode(403, "Access denied"));
         return;
       }
 
@@ -418,150 +470,6 @@ export class NotificationController {
       return notifications;
     } catch (error) {
       console.error("Notify New Response Error:", error);
-    }
-  }
-
-  // Create notification for form milestones
-  public static async NotifyFormMilestone(
-    formId: string,
-    milestone: {
-      type: "responses" | "views" | "completion";
-      count: number;
-      threshold: number;
-    },
-  ) {
-    try {
-      const Form = require("../../model/Form.model").default;
-      const form = await Form.findById(formId).populate("user");
-
-      if (!form) return;
-
-      const milestoneMessages = {
-        responses: `Your form "${form.title}" has reached ${milestone.count} responses!`,
-        views: `Your form "${form.title}" has been viewed ${milestone.count} times!`,
-        completion: `Your form "${form.title}" has achieved ${milestone.count}% completion rate!`,
-      };
-
-      // Get all recipients (user, owners, editors)
-      const recipients =
-        await NotificationController.getAllFormRecipients(form);
-
-      // Create notifications for all recipients
-      const notifications = await Promise.all(
-        recipients.map((recipientId) =>
-          NotificationController.CreateNotification({
-            userId: recipientId,
-            type: "achievement",
-            title: "Form Milestone Achieved",
-            message: milestoneMessages[milestone.type],
-            formId,
-            formTitle: form.title,
-            priority: "low",
-            actionUrl: `/forms/${formId}/analytics`,
-            metadata: {
-              responseCount:
-                milestone.type === "responses" ? milestone.count : undefined,
-              completionRate:
-                milestone.type === "completion" ? milestone.count : undefined,
-            },
-          }),
-        ),
-      );
-
-      return notifications;
-    } catch (error) {
-      console.error("Notify Form Milestone Error:", error);
-    }
-  }
-
-  // Create notification for form reminders
-  public static async NotifyFormReminder(
-    formId: string,
-    reminderType:
-      | "deadline"
-      | "inactive"
-      | "review"
-      | "unscoredResponses"
-      | "missingQuizConfig"
-      | "incompleteForm",
-  ) {
-    try {
-      const Form = require("../../model/Form.model").default;
-      const form = await Form.findById(formId).populate("user");
-
-      if (!form) return;
-
-      const reminderMessages = {
-        deadline: `Your form "${form.title}" is approaching its deadline. Make sure to review responses soon.`,
-        inactive: `Your form "${form.title}" hasn't received responses in a while. Consider sharing it again.`,
-        review: `Don't forget to review and score the responses for your form "${form.title}".`,
-        unscoredResponses: `You have responses waiting to be scored for your form "${form.title}". Review and score them to provide feedback.`,
-        missingQuizConfig: `Your quiz "${form.title}" is missing scores or solutions. Complete the configuration to enable auto-grading.`,
-        incompleteForm: `Your form "${form.title}" setup is incomplete. Complete it to start collecting responses.`,
-      };
-
-      // Get all recipients (user, owners, editors)
-      const recipients =
-        await NotificationController.getAllFormRecipients(form);
-
-      // For incomplete form reminders, check if notification was already sent
-      if (reminderType === "incompleteForm") {
-        const existingReminder = await Notification.findOne({
-          formId: new Types.ObjectId(formId),
-          type: "reminder",
-          message: reminderMessages.incompleteForm,
-        });
-
-        if (existingReminder) {
-          console.log(
-            `[NotifyFormReminder] Incomplete form reminder already sent for form ${formId}`,
-          );
-          return [];
-        }
-      }
-
-      // Set priority based on reminder type
-      let priority: "low" | "medium" | "high" = "medium";
-      if (reminderType === "deadline" || reminderType === "incompleteForm") {
-        priority = "high";
-      } else if (
-        reminderType === "unscoredResponses" ||
-        reminderType === "missingQuizConfig"
-      ) {
-        priority = "medium";
-      } else {
-        priority = "low";
-      }
-
-      // Set action URL based on reminder type
-      let actionUrl = `/forms/${formId}`;
-      if (reminderType === "unscoredResponses" || reminderType === "review") {
-        actionUrl = `/forms/${formId}/responses`;
-      } else if (reminderType === "missingQuizConfig") {
-        actionUrl = `/forms/${formId}/edit`;
-      } else if (reminderType === "incompleteForm") {
-        actionUrl = `/forms/${formId}/setup`;
-      }
-
-      // Create notifications for all recipients
-      const notifications = await Promise.all(
-        recipients.map((recipientId) =>
-          NotificationController.CreateNotification({
-            userId: recipientId,
-            type: "reminder",
-            title: "Form Reminder",
-            message: reminderMessages[reminderType],
-            formId,
-            formTitle: form.title,
-            priority,
-            actionUrl,
-          }),
-        ),
-      );
-
-      return notifications;
-    } catch (error) {
-      console.error("Notify Form Reminder Error:", error);
     }
   }
 }

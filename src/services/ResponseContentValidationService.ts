@@ -1,11 +1,10 @@
 import { ContentType, QuestionType, RangeType } from "../model/Content.model";
-import { ResponseAnswerType, ResponseSetType } from "../model/Response.model";
+import { ResponseAnswerType } from "../model/Response.model";
 import {
   ErrorValidatePropsType,
   PredefinedErrorMessage,
   ValidationErrorCodeEnum,
 } from "../types/validation.types";
-import { isRangeValueValid } from "../utilities/helper";
 
 export class ResponseContentValidationService {
   //Check the valid of question answers and scores
@@ -216,38 +215,11 @@ export class ResponseContentValidationService {
     );
   }
 
-  static calculateResponseTotalScore(
-    responseSet: Array<ResponseSetType>,
-  ): number {
-    let totalscore = 0;
-
-    for (let r = 0; r < responseSet.length; r++) {
-      const res = responseSet[r];
-
-      //?Ignore the response have no saved question and question with parentContent
-      if (res.question) {
-        const ques = res.question as ContentType;
-        if (!ques.parentcontent) {
-          totalscore += res.score ?? 0;
-        }
-      }
-    }
-
-    return totalscore;
-  }
-
-  // Backward compatibility alias for typo
-  static calcualteResponseTotalScore(
-    responseSet: Array<ResponseSetType>,
-  ): number {
-    return ResponseContentValidationService.calculateResponseTotalScore(
-      responseSet,
-    );
-  }
-
   //Cleanly cast type of choice answer to Array of number
   private static normalizeChoiceAnswer = (answer: ResponseAnswerType) => {
-    return answer as number[];
+    if (Array.isArray(answer)) return answer as number[];
+    if (typeof answer === "number") return [answer];
+    return null;
   };
 
   static calculateResponseScore(
@@ -256,7 +228,8 @@ export class ResponseContentValidationService {
     questionType: QuestionType,
     maxScore: number,
   ): number {
-    if (!correctAnswer || maxScore === 0) return 0;
+    if (correctAnswer === undefined || correctAnswer === null || maxScore === 0)
+      return 0;
 
     switch (questionType) {
       case QuestionType.Text:
@@ -264,7 +237,8 @@ export class ResponseContentValidationService {
 
       case QuestionType.MultipleChoice:
       case QuestionType.CheckBox:
-      case QuestionType.Selection: {
+      case QuestionType.Selection:
+      case QuestionType.MultipleSelection: {
         const normalizedUser =
           ResponseContentValidationService.normalizeChoiceAnswer(userAnswer);
         const normalizedCorrect =

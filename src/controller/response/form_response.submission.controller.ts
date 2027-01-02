@@ -4,7 +4,6 @@ import {
   ReturnCode,
   SendResponse,
 } from "../../utilities/helper";
-import Zod from "zod";
 import { Types } from "mongoose";
 import Form, { FormType, TypeForm } from "../../model/Form.model";
 import {
@@ -26,31 +25,22 @@ import {
 import { CustomRequest } from "../../types/customType";
 import { NotificationController } from "../utils/notification.controller";
 import { FingerprintService } from "../../utilities/fingerprint";
+import { getClearCookieOptions } from "../../utilities/cookieHelper";
 import {
   getLastQuestionIdx,
   hasFormAccess,
   isValidObjectIdString,
 } from "../../utilities/formHelpers";
 import Content from "../../model/Content.model";
+import { SubmissionError } from "../../services/SubmissionPreparation";
 
-interface SubmitResponseBodyType {
+export interface SubmitResponseBodyType {
   responseSet?: Array<ResponseSetType>;
   respondentEmail?: string;
   respondentName?: string;
 }
 
 export class FormResponseSubmissionController {
-  static publicSubmitValidate = Zod.object({
-    body: Zod.object({
-      formId: Zod.string().min(1, "Form is required"),
-      respondentEmail: Zod.string().email().optional(),
-      respondentName: Zod.string().optional(),
-    }),
-  });
-
-  public GetFormForRespondent = async (req: CustomRequest, res: Response) => {
-    return this.GetPublicFormData(req, res);
-  };
 
   public SubmitFormResponse = async (req: CustomRequest, res: Response) => {
     const submissionId = `submission_${Date.now()}_${Math.random()
@@ -67,11 +57,8 @@ export class FormResponseSubmissionController {
         });
       }
 
-      const {
-        responseSet = [],
-        respondentEmail,
-        respondentName,
-      } = req.body as SubmitResponseBodyType;
+      const { responseSet = [], respondentName: bodyName } =
+        req.body as SubmitResponseBodyType;
 
       const { formId } = req.params as { formId: string };
 
@@ -82,6 +69,25 @@ export class FormResponseSubmissionController {
       if (!form) {
         return res.status(404).json(ReturnCode(404, "Form not found"));
       }
+
+      //Verified FormSession
+      const session = req.formsession?.sub
+        ? await Formsession.findOne({
+            session_id: req.formsession.sub,
+            form: formId,
+          })
+            .select("respondentEmail respondentName")
+            .lean()
+        : null;
+
+      if (form.setting?.email && !session?.respondentEmail) {
+        return res.status(401).json(ReturnCode(401, "Please log in to submit"));
+      }
+
+      const respondentEmail = session?.respondentEmail;
+      const respondentName =
+        session?.respondentName ??
+        (typeof bodyName === "string" ? bodyName : undefined);
 
       //Prepare submission data
       let submissionDataWithTracking: ProcessNormalFormSubmissionType;
@@ -99,7 +105,20 @@ export class FormResponseSubmissionController {
           req,
         );
 
-      let result: Partial<SubmitionProcessionReturnType | undefined>;
+      // Answering again is only blocked on submit-once forms
+      const checkResponseExist = form.setting?.submitonce
+        ? await RespondentTrackingService.checkRespondentExists(
+            submissionDataWithTracking,
+          )
+        : undefined;
+
+      if (checkResponseExist?.hasResponded) {
+        return SendResponse.badRequest(res, "Form already submitted", {
+          isResponded: true,
+        });
+      }
+
+      let result: Partial<SubmitionProcessionReturnType | null>;
       try {
         //Quiz type process
         if (form.type === TypeForm.Quiz) {
@@ -115,24 +134,20 @@ export class FormResponseSubmissionController {
           );
         }
       } catch (processingError) {
+        if (processingError instanceof SubmissionError) {
+          return res.status(400).json({
+            ...ReturnCode(400, processingError.message),
+            submissionId,
+          });
+        }
+
         console.error(
           `[${submissionId}] Error during form processing:`,
           processingError,
         );
 
-        if (processingError instanceof Error) {
-          const errorResponse = this.handleProcessingError(
-            processingError,
-            submissionId,
-          );
-          if (errorResponse) {
-            return res.status(errorResponse.status).json(errorResponse.body);
-          }
-        }
-
         return res.status(500).json({
           ...ReturnCode(500, "Failed to process form submission"),
-          submissionId,
           error:
             processingError instanceof Error
               ? processingError.message
@@ -140,14 +155,29 @@ export class FormResponseSubmissionController {
         });
       }
 
+      //Loggout current user for submitonce form
       if (form.setting?.submitonce && req.formsession) {
-        res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE as string);
-        res.clearCookie(process.env.RESPONDENT_COOKIE as string);
+        if (process.env.USE_NGROK === "true") {
+          const clearOpts = getClearCookieOptions({ sameSite: "strict" });
+          res.clearCookie(
+            process.env.ACCESS_RESPONDENT_COOKIE as string,
+            clearOpts,
+          );
+          res.clearCookie(process.env.RESPONDENT_COOKIE as string, clearOpts);
+        } else {
+          res.clearCookie(process.env.ACCESS_RESPONDENT_COOKIE as string);
+          res.clearCookie(process.env.RESPONDENT_COOKIE as string);
+        }
         await Formsession.deleteOne({ session_id: req.formsession.sub });
       }
 
       //Create Notification for formOwner
-      if (result.responseId) {
+      if (!result || !result.responseId) {
+        throw new Error("Failed to submit the form");
+      }
+
+      // The response is already saved, so a notification problem must not fail it
+      try {
         await NotificationController.NotifyNewResponse(
           formId,
           result.responseId,
@@ -155,6 +185,11 @@ export class FormResponseSubmissionController {
             name: respondentName,
             email: respondentEmail,
           },
+        );
+      } catch (notifyError) {
+        console.error(
+          `[${submissionId}] Notify new response error:`,
+          notifyError,
         );
       }
 
@@ -261,146 +296,6 @@ export class FormResponseSubmissionController {
     };
   }
 
-  private handleProcessingError(
-    error: Error,
-    submissionId: string,
-  ): {
-    status: number;
-    body: any;
-  } | null {
-    const errorMessage = error.message.toLowerCase();
-
-    if (error.message === "Require" || errorMessage.includes("required")) {
-      return {
-        status: 400,
-        body: {
-          ...ReturnCode(400, "Missing required questions"),
-          submissionId,
-          error: "Please ensure all required questions are answered",
-        },
-      };
-    }
-
-    if (
-      error.message === "Format" ||
-      errorMessage.includes("format") ||
-      errorMessage.includes("invalid answer")
-    ) {
-      return {
-        status: 400,
-        body: {
-          ...ReturnCode(400, "Invalid answer format"),
-          submissionId,
-          error: "One or more answers are in an invalid format",
-        },
-      };
-    }
-
-    if (errorMessage.includes("question not found")) {
-      return {
-        status: 404,
-        body: {
-          ...ReturnCode(404, "Question not found"),
-          submissionId,
-          error: "One or more questions in your response could not be found",
-        },
-      };
-    }
-
-    if (
-      error.message === "Form not found" ||
-      errorMessage.includes("form not found")
-    ) {
-      return {
-        status: 404,
-        body: {
-          ...ReturnCode(404, "Form not found"),
-          submissionId,
-          error: error.message,
-        },
-      };
-    }
-
-    if (
-      error.message === "Email is required for this form" ||
-      errorMessage.includes("email is required")
-    ) {
-      return {
-        status: 400,
-        body: {
-          ...ReturnCode(400, "Email is required"),
-          submissionId,
-          error: "This form requires an email address to submit",
-        },
-      };
-    }
-
-    if (
-      error.message === "Form already exisited" ||
-      errorMessage.includes("already submitted") ||
-      errorMessage.includes("duplicate")
-    ) {
-      return {
-        status: 409,
-        body: {
-          code: 409,
-          message: "Duplicate submission",
-          submissionId,
-          error: "You have already submitted a response to this form",
-        },
-      };
-    }
-
-    if (
-      errorMessage.includes("access denied") ||
-      errorMessage.includes("unauthorized")
-    ) {
-      return {
-        status: 403,
-        body: {
-          ...ReturnCode(403, "Access denied"),
-          submissionId,
-          error: "You don't have permission to submit to this form",
-        },
-      };
-    }
-
-    if (
-      errorMessage.includes("form is closed") ||
-      errorMessage.includes("form is inactive")
-    ) {
-      return {
-        status: 403,
-        body: {
-          ...ReturnCode(403, "Form is not available"),
-          submissionId,
-          error: "This form is no longer accepting responses",
-        },
-      };
-    }
-
-    return null;
-  }
-
-  public async GetInititalFormData(formId: string, res: Response) {
-    if (!formId) return res.status(400).json(ReturnCode(400));
-
-    try {
-      const formdata = await Form.findById(formId)
-        .select("_id setting.acceptResponses")
-        .exec();
-
-      if (!formdata) {
-        return res.status(404).json(ReturnCode(404));
-      }
-
-      return res.status(200).json({ data: formdata });
-    } catch (error) {
-      console.log("Get Initial Formdata", error);
-      return res.status(500).json(ReturnCode(500));
-    }
-  }
-
   public GetPublicFormData = async (req: CustomRequest, res: Response) => {
     try {
       if (
@@ -413,11 +308,6 @@ export class FormResponseSubmissionController {
 
       const { formId } = req.params;
       let { p, ty } = req.query as GetPublicFormDataType;
-
-      if (!ty) return res.status(400).json(ReturnCode(400));
-      if (!Types.ObjectId.isValid(formId)) {
-        return res.status(400).json(ReturnCode(400, "Invalid form ID"));
-      }
 
       const page = Number(p ?? "1");
 
@@ -438,8 +328,12 @@ export class FormResponseSubmissionController {
             );
           }
 
-          //Check if the respondent already response
-          if (initialData.setting.submitonce) {
+          //Check if the respondent already response. Forms that ask for an
+          //email can only tell once the respondent has logged in.
+          if (
+            initialData.setting.submitonce &&
+            (isUserAlreadyAuthenticated || !initialData.setting.email)
+          ) {
             const respondentFingerPrint =
               FingerprintService.extractFingerprintFromRequest(req);
             const fingerprintHash = FingerprintService.generateFingerprint(
@@ -464,13 +358,10 @@ export class FormResponseSubmissionController {
               });
 
             if (trackingResult?.hasResponded) {
-              return res.status(200).json({
-                ...ReturnCode(200),
-                data: {
-                  ...initialData,
-                  isAuthenticated: true,
-                  isResponsed: trackingResult.hasResponded,
-                },
+              return SendResponse.success(res, {
+                ...initialData,
+                isAuthenticated: true,
+                isResponsed: trackingResult.hasResponded,
               });
             }
           }
@@ -590,7 +481,8 @@ export class FormResponseSubmissionController {
           return SendResponse.badRequest(res);
       }
     } catch (error) {
-      console.error("Get Public Form Data Error:", error);
+      if (process.env.NODE_ENV === "DEV")
+        console.error("Get Public Form Data Error:", error);
       if (error instanceof Error) {
         if (error.message === "You already submitted this form") {
           return SendResponse.badRequest(res, error.message);

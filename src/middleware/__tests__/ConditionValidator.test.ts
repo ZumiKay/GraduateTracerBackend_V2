@@ -9,7 +9,6 @@ import {
   ConditionalType,
 } from "../../model/Content.model";
 import { Types } from "mongoose";
-import { ReturnCode } from "../../utilities/helper";
 
 describe("ConditionQuestionValidator Unit Tests", () => {
   let mockReq: Partial<ConditionValidationRequest>;
@@ -289,84 +288,6 @@ describe("ConditionQuestionValidator Unit Tests", () => {
         }),
       );
       expect(nextFun).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("validateConditionCreationMiddleware", () => {
-    test("should return 400 if parent content or content._id is missing", () => {
-      mockReq.body = {
-        content: {} as never,
-        key: 0,
-        newContent: createMockQuestion(),
-      };
-
-      ConditionQuestionValidator.validateConditionCreationMiddleware(
-        mockReq as ConditionValidationRequest,
-        mockRes as Response,
-        nextFun,
-      );
-
-      expect(mockRes.status).toHaveBeenCalledWith(400);
-      expect(mockRes.json).toHaveBeenCalledWith(
-        ReturnCode(400, "Parent content ID is required for condition creation"),
-      );
-      expect(nextFun).not.toHaveBeenCalled();
-    });
-
-    test("should return 400 if condition key is missing (undefined/null)", () => {
-      mockReq.body = {
-        content: { _id: new Types.ObjectId() } as never,
-        key: undefined,
-        newContent: createMockQuestion(),
-      };
-
-      ConditionQuestionValidator.validateConditionCreationMiddleware(
-        mockReq as ConditionValidationRequest,
-        mockRes as Response,
-        nextFun,
-      );
-
-      expect(mockRes.status).toHaveBeenCalledWith(400);
-      expect(mockRes.json).toHaveBeenCalledWith(
-        ReturnCode(400, "Condition key is required"),
-      );
-      expect(nextFun).not.toHaveBeenCalled();
-    });
-
-    test("should return 400 if newContent is missing", () => {
-      mockReq.body = {
-        content: { _id: new Types.ObjectId() } as never,
-        key: 0,
-      };
-
-      ConditionQuestionValidator.validateConditionCreationMiddleware(
-        mockReq as ConditionValidationRequest,
-        mockRes as Response,
-        nextFun,
-      );
-
-      expect(mockRes.status).toHaveBeenCalledWith(400);
-      expect(mockRes.json).toHaveBeenCalledWith(
-        ReturnCode(400, "New content is required for condition creation"),
-      );
-      expect(nextFun).not.toHaveBeenCalled();
-    });
-
-    test("should call next() when all required parameters are provided", () => {
-      mockReq.body = {
-        content: { _id: new Types.ObjectId() } as never,
-        key: 0,
-        newContent: createMockQuestion(),
-      };
-
-      ConditionQuestionValidator.validateConditionCreationMiddleware(
-        mockReq as ConditionValidationRequest,
-        mockRes as Response,
-        nextFun,
-      );
-
-      expect(nextFun).toHaveBeenCalled();
-      expect(mockRes.status).not.toHaveBeenCalled();
     });
   });
 });

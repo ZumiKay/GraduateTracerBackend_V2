@@ -9,12 +9,14 @@ import FormsessionService from "../controller/form/formsession.controller";
 import form_response_returnController from "../controller/response/form_response_return.controller";
 import analyticsController from "../controller/analytics/analytics.controller";
 import { validateFormResponses } from "../controller/form/form.response.controller";
+import TrafficControl from "../middleware/Traffic.middleware";
 
 const ResponseRouter = Router();
 
 //Form session management
 ResponseRouter.post(
   "/respondentlogin",
+  TrafficControl.RespondentLoginRateLimit as unknown as RequestHandler,
   FormsessionService.RespondentLogin as unknown as RequestHandler,
 );
 
@@ -25,6 +27,7 @@ ResponseRouter.get(
 
 ResponseRouter.patch(
   "/sessionremoval/:code",
+  TrafficControl.SessionRemovalRateLimit as unknown as RequestHandler,
   FormsessionService.ReplaceSession as unknown as RequestHandler,
 );
 
@@ -56,6 +59,7 @@ ResponseRouter.get(
   FormResponseController.GetResponsesWithFilters as unknown as RequestHandler,
 );
 
+//TODO ToBeTest
 //Get response by id
 ResponseRouter.get(
   "/getresponseById/:id/:formId",
@@ -112,18 +116,11 @@ ResponseRouter.put(
   FormResponseController.UpdateQuestionScore as unknown as RequestHandler,
 );
 
-// Batch update scores for multiple responses
+// Batch update response scores
 ResponseRouter.put(
   "/batch-update-scores",
   UserMiddleware.VerifyToken as unknown as RequestHandler,
   FormResponseController.BatchUpdateScores as unknown as RequestHandler,
-);
-
-// Recalculate total score for a response
-ResponseRouter.put(
-  "/recalculate-score",
-  UserMiddleware.VerifyToken as unknown as RequestHandler,
-  FormResponseController.RecalculateResponseScore as unknown as RequestHandler,
 );
 
 // Delete a response
@@ -140,9 +137,12 @@ ResponseRouter.delete(
   FormResponseController.BulkDeleteResponses as unknown as RequestHandler,
 );
 
-// Send response as card email
+// Send a copy of a response to the respondent's own email. No login: on
+// submit-once forms the respondent's session ends at submission. The
+// handler only ever sends to the email stored on the response.
 ResponseRouter.post(
   "/send-card-email",
+  TrafficControl.ResponseCopyRateLimit as unknown as RequestHandler,
   FormResponseController.SendResponseCardEmail as unknown as RequestHandler,
 );
 

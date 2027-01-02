@@ -1,4 +1,5 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
+import { getFrontendBaseUrl } from "../utilities/frontendUrl";
 import { contentTitleToString } from "../utilities/helper";
 import { ContentTitle } from "../model/Content.model";
 
@@ -67,7 +68,7 @@ export interface ResponseCardEmailData {
 }
 
 class EmailService {
-  private transporter: nodemailer.Transporter;
+  private transporter: Transporter;
 
   constructor() {
     this.transporter = nodemailer.createTransport({
@@ -99,7 +100,7 @@ class EmailService {
 
   // Send form link to multiple recipients
   async sendFormLinks(data: FormLinkEmailData): Promise<boolean> {
-    const formUrl = `${process.env.FRONTEND_URL}/form-access/${data.formId}`;
+    const formUrl = `${getFrontendBaseUrl()}/form-access/${data.formId}`;
 
     const html = `
       <!DOCTYPE html>
@@ -138,7 +139,7 @@ class EmailService {
             }</strong> to fill out a form.</p>
             ${data.message ? `<p><em>${data.message}</em></p>` : ""}
             <p>Click the button below to access the form:</p>
-            <a href="${formUrl}" class="button">Fill Out Form</a>
+            <a href="${formUrl}" class="button" style="display:inline-block;background-color:#4f46e5;color:#ffffff;padding:12px 24px;text-decoration:none;border-radius:6px;margin:20px 0;font-weight:bold;">Fill Out Form</a>
             <p>Or copy and paste this link into your browser:</p>
             <p><a href="${formUrl}">${formUrl}</a></p>
             <p>Thank you for your participation!</p>
@@ -161,7 +162,7 @@ class EmailService {
   // Send response results to respondent
   async sendResponseResults(data: ResponseEmailData): Promise<boolean> {
     const scorePercentage =
-      data.totalScore === 0
+      data.totalScore === 0 || !data.maxScore
         ? 0
         : ((data.totalScore / data.maxScore) * 100).toFixed(1);
     const submittedDate = data.submittedAt
@@ -197,38 +198,6 @@ class EmailService {
           }
           .header h1 { margin: 0; font-size: 28px; font-weight: 600; }
           .header p { margin: 10px 0 0 0; opacity: 0.9; font-size: 16px; }
-          
-          .total-score-section { 
-            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-            color: white; 
-            padding: 30px; 
-            text-align: center;
-            margin: 0;
-          }
-          .total-score-card { 
-            background: rgba(255, 255, 255, 0.15);
-            backdrop-filter: blur(10px);
-            border-radius: 16px; 
-            padding: 30px; 
-            display: inline-block;
-            min-width: 300px;
-          }
-          .score-number { 
-            font-size: 48px; 
-            font-weight: 700; 
-            margin: 0;
-            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-          }
-          .score-percentage { 
-            font-size: 24px; 
-            margin: 10px 0; 
-            opacity: 0.9;
-          }
-          .score-label { 
-            font-size: 14px; 
-            opacity: 0.8; 
-            margin: 0;
-          }
           
           .content { padding: 30px; }
           
@@ -293,9 +262,7 @@ class EmailService {
           .wrong-answer { border-left-color: #ef4444; background: #fef2f2; }
           
           .score-section { 
-            display: flex; 
-            justify-content: space-between; 
-            align-items: center;
+            width: 100%;
             background: #f9fafb;
             padding: 16px;
             border-radius: 8px;
@@ -339,9 +306,7 @@ class EmailService {
           
           @media (max-width: 600px) {
             .container { margin: 0; box-shadow: none; }
-            .header, .content, .total-score-section, .footer { padding: 20px; }
-            .total-score-card { min-width: auto; width: 100%; }
-            .score-number { font-size: 36px; }
+            .header, .content, .footer { padding: 20px; }
             .questions-title { font-size: 20px; }
           }
         </style>
@@ -355,15 +320,22 @@ class EmailService {
           </div>
           
           <!-- Total Score Section -->
-          <div class="total-score-section">
-            <div class="total-score-card">
-              <div class="score-number">${data.totalScore}/${
-                data.maxScore
-              }</div>
-              <div class="score-percentage">${scorePercentage}%</div>
-              <p class="score-label">Overall Score</p>
-            </div>
-          </div>
+          <!-- Tables and inline styles: some email apps drop the style block -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #2563eb;">
+            <tr>
+              <td align="center" style="padding: 30px 20px; text-align: center;">
+                <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+                  <tr>
+                    <td align="center" style="background-color: #3b82f6; color: #ffffff; border-radius: 16px; padding: 28px 48px; text-align: center;">
+                      <div style="font-size: 44px; line-height: 1.2; font-weight: 700;">${data.totalScore}/${data.maxScore}</div>
+                      <div style="font-size: 24px; line-height: 1.2; margin: 10px 0;">${scorePercentage}%</div>
+                      <div style="font-size: 14px; line-height: 1.4;">Overall Score</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
           
           <div class="content">
             <!-- Summary Information -->
@@ -428,8 +400,8 @@ class EmailService {
                         : ""
                     }
                     
-                    <div class="score-section">
-                      <div class="question-score ${
+                    <table role="presentation" class="score-section" width="100%" cellpadding="0" cellspacing="0"><tr>
+                      <td align="left" style="vertical-align: middle;"><span class="question-score ${
                         isCorrect
                           ? "score-correct"
                           : isPartial
@@ -437,8 +409,8 @@ class EmailService {
                             : "score-incorrect"
                       }">
                         ${question.score}/${question.maxScore} points
-                      </div>
-                      <div class="status-badge ${
+                      </span></td>
+                      <td align="right" style="vertical-align: middle;"><span class="status-badge ${
                         isCorrect
                           ? "badge-correct"
                           : isPartial
@@ -452,8 +424,8 @@ class EmailService {
                               ? "~ Partial"
                               : "✗ Incorrect"
                         }
-                      </div>
-                    </div>
+                      </span></td>
+                    </tr></table>
                   </div>
                 </div>
                 `;
@@ -636,7 +608,6 @@ class EmailService {
         <!--[if mso]>
         <style type="text/css">
           table { border-collapse: collapse; }
-          .score-circle { width: 140px !important; }
         </style>
         <![endif]-->
         <style>
@@ -654,8 +625,8 @@ class EmailService {
             .email-wrapper { width: 100% !important; }
             .hero { padding: 24px 16px !important; }
             .hero h1 { font-size: 20px !important; }
-            .score-card { margin: -20px 12px 0 !important; padding: 20px !important; }
-            .score-circle { width: 110px !important; height: 110px !important; padding-top: 25px !important; }
+            .score-card { margin: -20px 0 0 !important; }
+            .score-circle { width: 100px !important; height: 100px !important; }
             .score-value { font-size: 24px !important; }
             .score-total { font-size: 12px !important; }
             .stats-table { width: 100% !important; }
@@ -666,7 +637,7 @@ class EmailService {
             .question-body { padding: 16px !important; }
             .question-footer-table { width: 100% !important; }
             .footer-cell { display: block !important; width: 100% !important; text-align: center !important; padding: 4px 0 !important; }
-            .thank-you-banner { margin: 0 12px 16px !important; padding: 16px !important; }
+            .thank-you-banner { margin: 0 !important; }
             .questions-section { padding: 16px !important; }
             .info-section { padding: 16px !important; }
           }
@@ -697,25 +668,20 @@ class EmailService {
                     <table role="presentation" class="score-card" cellpadding="0" cellspacing="0" width="100%" style="background: #ffffff; margin-top: -24px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); position: relative;">
                       <tr>
                         <td style="padding: 28px 20px; text-align: center; border-bottom: 2px dashed #e5e7eb;">
-                          <div class="score-circle" style="width: 130px; height: 130px; border-radius: 50%; background: ${
-                            gradeInfo.bgColor
-                          }; border: 5px solid ${
-                            gradeInfo.color
-                          }; display: inline-block; text-align: center; padding-top: 32px; box-sizing: border-box; margin-bottom: 12px;">
-                            <span class="score-value" style="display: block; font-size: 32px; font-weight: 800; color: ${
-                              gradeInfo.color
-                            };">${data.scorePercentage.toFixed(0)}%</span>
-                            <span class="score-total" style="display: block; font-size: 13px; color: #6b7280;">${
-                              data.totalScore
-                            }/${data.maxScore}</span>
-                          </div>
-                          <div style="display: inline-block; background: ${
-                            gradeInfo.bgColor
-                          }; color: ${
-                            gradeInfo.color
-                          }; padding: 8px 18px; border-radius: 20px; font-weight: 600; font-size: 15px;">${
-                            gradeInfo.emoji
-                          } ${gradeInfo.grade}</div>
+                          <!-- One table each, so the circle and the grade stack and stay centered -->
+                          <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin: 0 auto 12px; border-collapse: separate;">
+                            <tr>
+                              <td class="score-circle" align="center" valign="middle" width="120" height="120" style="width: 120px; height: 120px; border-radius: 50%; background-color: ${gradeInfo.bgColor}; border: 5px solid ${gradeInfo.color}; text-align: center; vertical-align: middle;">
+                                <div class="score-value" style="font-size: 32px; line-height: 1.2; font-weight: 800; color: ${gradeInfo.color};">${data.scorePercentage.toFixed(0)}%</div>
+                                <div class="score-total" style="font-size: 13px; line-height: 1.3; color: #6b7280;">${data.totalScore}/${data.maxScore}</div>
+                              </td>
+                            </tr>
+                          </table>
+                          <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+                            <tr>
+                              <td align="center" style="background-color: ${gradeInfo.bgColor}; color: ${gradeInfo.color}; padding: 8px 18px; border-radius: 20px; font-weight: 600; font-size: 15px; text-align: center;">${gradeInfo.emoji} ${gradeInfo.grade}</td>
+                            </tr>
+                          </table>
                         </td>
                       </tr>
                       <tr>

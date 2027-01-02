@@ -51,6 +51,7 @@ export interface PendingCollarboratorsType {
   expireIn: number;
   user: Types.ObjectId | UserType;
   code: string;
+  role?: CollaboratorType.owner | CollaboratorType.editor;
 }
 
 export interface PendingOwnershipTransferType {
@@ -70,6 +71,7 @@ export interface SummaryFormType {
 
 export interface FormType {
   _id: Types.ObjectId;
+  id?: string;
   title: string;
   type: TypeForm;
   contentIds?: Array<Types.ObjectId>;
@@ -92,6 +94,9 @@ export interface FormType {
   pendingOwnershipTransfer?: PendingOwnershipTransferType;
   pendingInvite?: Array<string>;
   lastQuestionIdx?: number;
+  // Content version per page (key = page number), bumped on every content change.
+  // Used to reject saves made from a stale copy of the page.
+  pageVersions?: Map<string, number> | Record<string, number>;
 }
 
 const FormSettingSchema = new Schema<FromSettingType>({
@@ -149,6 +154,11 @@ const FormCollarboratorPendingSchema = new Schema<PendingCollarboratorsType>({
     type: Schema.Types.ObjectId,
     ref: "User",
     required: true,
+  },
+  role: {
+    type: String,
+    enum: [CollaboratorType.owner, CollaboratorType.editor],
+    required: false,
   },
 });
 
@@ -236,6 +246,12 @@ const FormSchema = new Schema<FormType>(
       type: Number,
       required: false,
       default: 0,
+    },
+    pageVersions: {
+      type: Map,
+      of: Number,
+      required: false,
+      default: {},
     },
   },
   {

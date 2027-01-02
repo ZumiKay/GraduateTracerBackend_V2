@@ -197,17 +197,22 @@ class ResponseContentValidationService {
     }
     //Cleanly cast type of choice answer to Array of number
     static normalizeChoiceAnswer = (answer) => {
-        return answer;
+        if (Array.isArray(answer))
+            return answer;
+        if (typeof answer === "number")
+            return [answer];
+        return null;
     };
     static calculateResponseScore(userAnswer, correctAnswer, questionType, maxScore) {
-        if (!correctAnswer || maxScore === 0)
+        if (correctAnswer === undefined || correctAnswer === null || maxScore === 0)
             return 0;
         switch (questionType) {
             case Content_model_1.QuestionType.Text:
                 return 0;
             case Content_model_1.QuestionType.MultipleChoice:
             case Content_model_1.QuestionType.CheckBox:
-            case Content_model_1.QuestionType.Selection: {
+            case Content_model_1.QuestionType.Selection:
+            case Content_model_1.QuestionType.MultipleSelection: {
                 const normalizedUser = ResponseContentValidationService.normalizeChoiceAnswer(userAnswer);
                 const normalizedCorrect = ResponseContentValidationService.normalizeChoiceAnswer(correctAnswer);
                 if (!normalizedUser || !normalizedCorrect)

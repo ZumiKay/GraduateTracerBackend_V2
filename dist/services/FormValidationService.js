@@ -42,25 +42,23 @@ const Form_model_1 = __importStar(require("../model/Form.model"));
 const helper_1 = require("../utilities/helper");
 const ResponseContentValidationService_1 = __importDefault(require("./ResponseContentValidationService"));
 const formHelpers_1 = require("../utilities/formHelpers");
+const formAccessGuard_1 = require("../utilities/formAccessGuard");
 const scoreHelper_1 = require("../utilities/scoreHelper");
 const mongoose_1 = require("mongoose");
 const validation_types_1 = require("../types/validation.types");
 const form_query_controller_1 = require("../controller/form/form.query.controller");
+const ConditionalScoringService_1 = require("./ConditionalScoringService");
 exports.formValidationErrorByContentTypes = {
     [Content_model_1.QuestionType.Text]: (content) => {
         const errors = [];
-        if (content.isBonusScore ||
-            content.useChildScoreSum ||
-            (content.score && content.score > 0)) {
+        if (content.isBonusScore || content.useChildScoreSum || (content.score && content.score > 0)) {
             errors.push((0, validation_types_1.PredefinedErrorMessage)()[validation_types_1.ValidationErrorCodeEnum.invalid]);
         }
         return errors;
     },
     [Content_model_1.QuestionType.MultipleChoice]: (content) => {
         const errors = [];
-        if (!content.multiple ||
-            !Array.isArray(content.multiple) ||
-            content.multiple.length === 0) {
+        if (!content.multiple || !Array.isArray(content.multiple) || content.multiple.length === 0) {
             errors.push((0, validation_types_1.PredefinedErrorMessage)({
                 target: validation_types_1.ValidationErrorCodeEnum.format,
                 customMess: "Multiple choice question requires at least one choice option",
@@ -221,17 +219,18 @@ class FormValidationService {
             return res.status(400).json((0, helper_1.ReturnCode)(400));
         const currentPage = Number(page || p) || 1;
         try {
+            // Questions and answer keys: only the form's creator, owners and editors
+            if (!(await (0, formAccessGuard_1.ensureFormAccess)(req, res, formId)))
+                return;
             let result;
-            if (action === form_query_controller_1.GetFilterTypeEnum.detail) {
+            if (action === form_query_controller_1.GetFilterTypeEnum.question) {
                 result = await FormValidationService.getFormOverviewDataById({
                     formId: new mongoose_1.Types.ObjectId(formId),
                     p: currentPage,
                 });
             }
             else if (action === form_query_controller_1.GetFilterTypeEnum.solution) {
-                const currentForm = await Form_model_1.default.findById(formId)
-                    .select(formHelpers_1.projections.detail)
-                    .lean();
+                const currentForm = await Form_model_1.default.findById(formId).select(formHelpers_1.projections.detail).lean();
                 if (!currentForm)
                     return res.status(404).json((0, helper_1.ReturnCode)(404));
                 const currentContents = await Content_model_1.default.find({ formId }).lean();
@@ -315,7 +314,10 @@ class FormValidationService {
             }
             //Add warning
             if (scoreHelper_1.AUTO_SCORABLE_TYPES.has(content.type)) {
-                if (!content.score || !content.answer) {
+                // A shared-score parent may have no answer key on purpose: it only
+                // lets the respondent pick which follow-up question to answer
+                const isPickerQuestion = (0, ConditionalScoringService_1.isSharedScoreParent)(content);
+                if (!content.score || (!content.answer && !isPickerQuestion)) {
                     warnings.push({
                         ...errorItem,
                         message: (0, validation_types_1.PredefinedErrorMessage)({
@@ -405,9 +407,7 @@ class FormValidationService {
             initialCurrentPageScoreAnalysis,
         };
     }
-    static getValidationMessageByQId = (issue, questionId) => issue
-        .filter((i) => i._id === questionId || i.qIdx === questionId)
-        .map((i) => i.message);
+    static getValidationMessageByQId = (issue, questionId) => issue.filter((i) => i._id === questionId || i.qIdx === questionId).map((i) => i.message);
     static getFormOverviewDataById = async ({ formId, p, }) => {
         const [summary] = await Content_model_1.default.aggregate([
             { $match: { formId } },
@@ -424,10 +424,7 @@ class FormValidationService {
                         $sum: {
                             $cond: [
                                 {
-                                    $and: [
-                                        { $not: { $ifNull: ["$parentcontent", false] } },
-                                        { $eq: ["$page", p] },
-                                    ],
+                                    $and: [{ $not: { $ifNull: ["$parentcontent", false] } }, { $eq: ["$page", p] }],
                                 },
                                 { $ifNull: ["$score", 0] },
                                 0,

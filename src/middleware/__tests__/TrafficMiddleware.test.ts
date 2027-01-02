@@ -114,9 +114,9 @@ describe("Traffic Rate Limit Integration Tests (Supertest)", () => {
   });
 
   describe("PUT /v0/api/forgotpassword (PasswordResetRateLimit)", () => {
-    test("allows up to 3 password reset attempts and blocks the 4th with 429", async () => {
-      // Perform 3 password reset attempts (max limit)
-      for (let i = 1; i <= 3; i++) {
+    test("allows up to 10 password reset attempts and blocks the 11th with 429", async () => {
+      // Perform 10 password reset attempts (max limit)
+      for (let i = 1; i <= 10; i++) {
         const res = await request(app).put("/v0/api/forgotpassword").send({
           ty: "vfy",
           email: "reset@example.com",
@@ -124,11 +124,11 @@ describe("Traffic Rate Limit Integration Tests (Supertest)", () => {
         });
 
         expect(res.status).toBe(200);
-        expect(res.headers["ratelimit-limit"]).toBe("3");
-        expect(res.headers["ratelimit-remaining"]).toBe(String(3 - i));
+        expect(res.headers["ratelimit-limit"]).toBe("10");
+        expect(res.headers["ratelimit-remaining"]).toBe(String(10 - i));
       }
 
-      // 4th attempt should be blocked by rate limiter
+      // 11th attempt should be blocked by rate limiter
       const blockedRes = await request(app).put("/v0/api/forgotpassword").send({
         ty: "vfy",
         email: "reset@example.com",
@@ -173,7 +173,7 @@ describe("Traffic Rate Limit Integration Tests (Supertest)", () => {
         },
       );
 
-      for (let i = 1; i <= 3; i++) {
+      for (let i = 1; i <= 10; i++) {
         const res = await request(testApp).put("/test-forgot").send({});
         expect(res.status).toBe(200);
       }

@@ -157,6 +157,18 @@ describe("FormValidationService.validateContent", () => {
             const result = FormValidationService_1.FormValidationService.validateContent({ content });
             expect(result.warnings).toHaveLength(1);
         });
+        it("doesn't ask for an answer key on a shared-score parent that only picks a topic", () => {
+            const picker = mockdata_1.MockContentFactory.createMultipleChoiceContent({
+                formId,
+                qIdx: 1,
+                score: 5,
+                answer: undefined,
+                useSharedScore: true,
+            });
+            expect(FormValidationService_1.FormValidationService.validateContent({ content: picker }).warnings).toHaveLength(0);
+            const noScore = { ...picker, score: 0 };
+            expect(FormValidationService_1.FormValidationService.validateContent({ content: noScore }).warnings).toHaveLength(1);
+        });
         it("is valid when child score equals parentScore", () => {
             const parentId = new mongoose_1.Types.ObjectId().toString();
             const content = mockdata_1.MockContentFactory.createMinimalContent(Content_model_1.QuestionType.MultipleChoice, {

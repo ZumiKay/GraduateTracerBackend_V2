@@ -17,13 +17,6 @@ export interface ExpirationOptions {
   baseDate?: Date | number;
 }
 
-/**
- * Generates an epoch timestamp in milliseconds by adding specified duration
- * offsets to a base time. Supports negative offsets for simulating expired states in tests.
- *
- * @param options - Duration offsets and optional baseDate (defaults to Date.now())
- * @returns Epoch timestamp in milliseconds (number)
- */
 export const generateExpirationDate = ({
   days = 0,
   hours = 0,
@@ -129,77 +122,6 @@ describe("FormLinkService", () => {
 
       expect(link.url).toBe(`${baseUrl}/form-access/${formId.toString()}`);
       expect(link.isSecure).toBe(false);
-    });
-
-    test("extractFormIdFromUrl parses form ID from valid URL", () => {
-      const url = `${baseUrl}/form-access/${formId.toString()}`;
-      const extracted = formLinkService.extractFormIdFromUrl(url);
-
-      expect(extracted).toBe(formId.toString());
-    });
-
-    test("extractFormIdFromUrl returns null for invalid URL without form-access path", () => {
-      const errorSpy = jest
-        .spyOn(console, "error")
-        .mockImplementation(() => {});
-
-      expect(
-        formLinkService.extractFormIdFromUrl(`${baseUrl}/other-path/123`),
-      ).toBeNull();
-      expect(
-        formLinkService.extractFormIdFromUrl("invalid-url-string"),
-      ).toBeNull();
-
-      errorSpy.mockRestore();
-    });
-
-    test("generateSecureFormLink generates link with access token and expiration", () => {
-      const link = formLinkService.generateSecureFormLink(
-        formId.toString(),
-        12,
-      );
-
-      expect(link.url).toContain(
-        `${baseUrl}/form-access/${formId.toString()}/`,
-      );
-      expect(link.isSecure).toBe(true);
-      expect(link.accessToken).toHaveLength(64);
-      expect(link.expiresAt).toBeInstanceOf(Date);
-    });
-
-    test("validateAccessToken accepts 64-character hex tokens and rejects invalid", async () => {
-      const validToken = "a".repeat(64);
-      const invalidToken = "short-token";
-
-      expect(
-        await formLinkService.validateAccessToken(
-          formId.toString(),
-          validToken,
-        ),
-      ).toBe(true);
-      expect(
-        await formLinkService.validateAccessToken(
-          formId.toString(),
-          invalidToken,
-        ),
-      ).toBe(false);
-      expect(
-        await formLinkService.validateAccessToken(formId.toString(), ""),
-      ).toBe(false);
-    });
-
-    test("generateBatchLinks generates requested quantity of links", () => {
-      const links = formLinkService.generateBatchLinks(
-        formId.toString(),
-        5,
-        true,
-      );
-
-      expect(links).toHaveLength(5);
-      links.forEach((link) => {
-        expect(link.isSecure).toBe(true);
-        expect(link.accessToken).toHaveLength(64);
-      });
     });
   });
 });

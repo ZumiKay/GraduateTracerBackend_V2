@@ -15,6 +15,11 @@ import {
   ResendPendingInvitation,
   DeletePendingCollaborator,
 } from "../controller/form/form.controller";
+import {
+  SubscribeToFormCollaboration,
+  AcquireQuestionLock,
+  ReleaseQuestionLock,
+} from "../controller/form/form.collaboration.controller";
 import { createFormValidate } from "../model/Form.model";
 import { validate } from "../middleware/Validatetor";
 import authenicationController from "../controller/auth/authenication.controller";
@@ -28,7 +33,7 @@ import {
 } from "../controller/auth/user.controller";
 import form_responseController from "../controller/response/form_response.controller";
 import questionController from "../controller/form/question.controller";
-import VerifyRecaptcha from "../controller/utils/recaptcha.controller";
+import { VerifyTurnstile } from "../middleware/Turnstile.middleware";
 import {
   ConfirmAddCollaborator,
   ConfirmOwnershipTransfer,
@@ -49,15 +54,12 @@ UserRoute.get(
 UserRoute.post(
   "/registeruser",
   TrafficControl.ApiRateLimit as unknown as RequestHandler,
+  VerifyTurnstile("signup") as unknown as RequestHandler,
   validate(UserValidate) as unknown as RequestHandler,
   RegisterUser as unknown as RequestHandler,
 );
 //User Management
-UserRoute.put(
-  "/edituser",
-  UserMiddleware.VerifyToken,
-  EditUser as unknown as RequestHandler,
-);
+UserRoute.put("/edituser", UserMiddleware.VerifyToken, EditUser as unknown as RequestHandler);
 UserRoute.delete(
   "/deleteuser",
   UserMiddleware.VerifyToken,
@@ -68,17 +70,12 @@ UserRoute.delete(
 UserRoute.post(
   "/login",
   TrafficControl.LoginRateLimit as unknown as RequestHandler,
+  VerifyTurnstile("login") as unknown as RequestHandler,
   validate(UserValidate) as unknown as RequestHandler,
   authenicationController.Login as unknown as RequestHandler,
 );
-UserRoute.get(
-  "/checksession",
-  authenicationController.CheckSession as unknown as RequestHandler,
-);
-UserRoute.delete(
-  "/logout",
-  authenicationController.Logout as unknown as RequestHandler,
-);
+UserRoute.get("/checksession", authenicationController.CheckSession as unknown as RequestHandler);
+UserRoute.delete("/logout", authenicationController.Logout as unknown as RequestHandler);
 UserRoute.post(
   "/refreshtoken",
   UserMiddleware.VerifyRefreshToken as unknown as RequestHandler,
@@ -87,14 +84,12 @@ UserRoute.post(
 UserRoute.put(
   "/forgotpassword",
   TrafficControl.PasswordResetRateLimit as unknown as RequestHandler,
+  // Only the step that sends the reset email; the code/new-password steps
+  // are already tied to that email
+  VerifyTurnstile("forgot-password", (req) => req.body?.ty === "vfy") as unknown as RequestHandler,
   authenicationController.ForgotPassword as unknown as RequestHandler,
 );
 
-//Recaptcha
-UserRoute.post(
-  "/recaptchaverify",
-  VerifyRecaptcha as unknown as RequestHandler,
-);
 
 //Form Modification Routes
 UserRoute.post(
@@ -194,6 +189,23 @@ UserRoute.delete(
   "/deletepending",
   UserMiddleware.VerifyToken as unknown as RequestHandler,
   DeletePendingCollaborator as unknown as RequestHandler,
+);
+
+//Form live collaboration (presence + question locks)
+UserRoute.get(
+  "/form/:formId/collab/stream",
+  UserMiddleware.VerifyToken as unknown as RequestHandler,
+  SubscribeToFormCollaboration as unknown as RequestHandler,
+);
+UserRoute.post(
+  "/form/:formId/collab/lock",
+  UserMiddleware.VerifyToken as unknown as RequestHandler,
+  AcquireQuestionLock as unknown as RequestHandler,
+);
+UserRoute.post(
+  "/form/:formId/collab/unlock",
+  UserMiddleware.VerifyToken as unknown as RequestHandler,
+  ReleaseQuestionLock as unknown as RequestHandler,
 );
 
 //Form Content Routes
